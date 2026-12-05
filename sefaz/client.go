@@ -28,9 +28,36 @@ var soapAction = map[Servico]string{
 // Cliente é o cliente SOAP para os webservices SEFAZ.
 // Inicializar via NovoCliente.
 type Cliente struct {
-	cuf     string
-	amb     Ambiente
-	http    *http.Client
+	cuf  string
+	amb  Ambiente
+	http *http.Client
+	// embrulhar: põe o elemento da operação (ex.: <nfeAutorizacaoLote>) em
+	// volta do <nfeDadosMsg>. Ver corpoSOAP.
+	embrulhar bool
+}
+
+// ufsComOperacaoEmbrulhada lista as UFs cujo autorizador recebe o body SOAP
+// no formato antigo deste pacote: <operacao xmlns=wsdl><nfeDadosMsg>….
+// O WSDL 4.00 é document/literal NÃO empacotado — o filho do soap12:Body é
+// o próprio <nfeDadosMsg xmlns=wsdl> — e é isso que as outras SEFAZ exigem.
+// Conferido em 05/12/2026 no NFeStatusServico4 de produção, mesmo certificado,
+// os dois formatos: PE, MT -> embrulhado dá cStat 587 "Namespace difere do
+// padrão"; SVRS, SVAN, SP -> 242 "Mensagem SOAP inválida"; BA -> 404; MG ->
+// SOAP Fault (sem método de despacho). Sem embrulho todos deram 107. GO aceita
+// os dois (107/107); fica no formato antigo só porque é o que tem 500+ NF-e
+// autorizadas e não dá para provar autorização/evento sem emitir nota.
+var ufsComOperacaoEmbrulhada = map[string]bool{"52": true}
+
+// corpoSOAP monta o filho do soap12:Body: <nfeDadosMsg xmlns=nsWSDL>dados
+// </nfeDadosMsg>, ou, para as UFs de ufsComOperacaoEmbrulhada,
+// <operacao xmlns=nsWSDL><nfeDadosMsg>dados</nfeDadosMsg></operacao>.
+func (cl *Cliente) corpoSOAP(nsWSDL, operacao, dados string) string {
+	if cl.embrulhar {
+		return `<` + operacao + ` xmlns="` + nsWSDL + `">` +
+			`<nfeDadosMsg>` + dados + `</nfeDadosMsg>` +
+			`</` + operacao + `>`
+	}
+	return `<nfeDadosMsg xmlns="` + nsWSDL + `">` + dados + `</nfeDadosMsg>`
 }
 
 // NovoCliente cria um Cliente autenticado com o certificado A1 fornecido.
@@ -51,16 +78,17 @@ func NovoCliente(cuf string, amb Ambiente, c *cert.Certificado) (*Cliente, error
 		Transport: transport,
 		Timeout:   30 * time.Second,
 	}
-	return &Cliente{cuf: cuf, amb: amb, http: httpClient}, nil
+	return &Cliente{cuf: cuf, amb: amb, http: httpClient, embrulhar: ufsComOperacaoEmbrulhada[cuf]}, nil
 }
 
 // NovoClienteTransporte cria um Cliente com transport HTTP customizado.
 // Destinado a testes — permite injetar um http.RoundTripper mock sem certificado real.
 func NovoClienteTransporte(cuf string, amb Ambiente, rt http.RoundTripper) *Cliente {
 	return &Cliente{
-		cuf:  cuf,
-		amb:  amb,
-		http: &http.Client{Transport: rt, Timeout: 30 * time.Second},
+		cuf:       cuf,
+		amb:       amb,
+		http:      &http.Client{Transport: rt, Timeout: 30 * time.Second},
+		embrulhar: ufsComOperacaoEmbrulhada[cuf],
 	}
 }
 
@@ -156,8 +184,8 @@ func (cl *Cliente) chamar(ctx context.Context, srv Servico, soapBody string) ([]
 
 // RetornoSEFAZ contém o cStat e xMotivo presentes em qualquer retorno SEFAZ.
 type RetornoSEFAZ struct {
-	CStat   string `xml:"cStat"`
-	XMotivo string `xml:"xMotivo"`
+	CStat    string `xml:"cStat"`
+	XMotivo  string `xml:"xMotivo"`
 	Ambiente string `xml:"tpAmb"`
 }
 

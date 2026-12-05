@@ -54,18 +54,14 @@ func (cl *Cliente) EnviarLote(ctx context.Context, lote LoteNFe) (*RetornoEnvioL
 		}
 	}
 
-	soapBody := fmt.Sprintf(
-		`<nfeAutorizacaoLote xmlns="http://www.portalfiscal.inf.br/nfe/wsdl/NFeAutorizacao4">`+
-			`<nfeDadosMsg>`+
-			`<enviNFe versao="4.00" xmlns="http://www.portalfiscal.inf.br/nfe">`+
+	soapBody := cl.corpoSOAP("http://www.portalfiscal.inf.br/nfe/wsdl/NFeAutorizacao4", "nfeAutorizacaoLote", fmt.Sprintf(
+		`<enviNFe versao="4.00" xmlns="http://www.portalfiscal.inf.br/nfe">`+
 			`<idLote>%s</idLote>`+
 			`<indSinc>%s</indSinc>`+
 			`%s`+
-			`</enviNFe>`+
-			`</nfeDadosMsg>`+
-			`</nfeAutorizacaoLote>`,
+			`</enviNFe>`,
 		lote.IDLote, indSinc, nfesXML,
-	)
+	))
 
 	respBody, err := cl.chamar(ctx, ServicoAutorizacao, soapBody)
 	if err != nil {
@@ -147,17 +143,13 @@ type RetornoConsultaLote struct {
 // ConsultarLote consulta o resultado de um lote enviado anteriormente.
 // nRec: número do recibo retornado por EnviarLote.
 func (cl *Cliente) ConsultarLote(ctx context.Context, nRec string) (*RetornoConsultaLote, error) {
-	soapBody := fmt.Sprintf(
-		`<nfeRetAutorizacaoLote xmlns="http://www.portalfiscal.inf.br/nfe/wsdl/NFeRetAutorizacao4">`+
-			`<nfeDadosMsg>`+
-			`<consReciNFe versao="4.00" xmlns="http://www.portalfiscal.inf.br/nfe">`+
+	soapBody := cl.corpoSOAP("http://www.portalfiscal.inf.br/nfe/wsdl/NFeRetAutorizacao4", "nfeRetAutorizacaoLote", fmt.Sprintf(
+		`<consReciNFe versao="4.00" xmlns="http://www.portalfiscal.inf.br/nfe">`+
 			`<tpAmb>%s</tpAmb>`+
 			`<nRec>%s</nRec>`+
-			`</consReciNFe>`+
-			`</nfeDadosMsg>`+
-			`</nfeRetAutorizacaoLote>`,
+			`</consReciNFe>`,
 		string(cl.amb), nRec,
-	)
+	))
 
 	respBody, err := cl.chamar(ctx, ServicoRetAutorizacao, soapBody)
 	if err != nil {

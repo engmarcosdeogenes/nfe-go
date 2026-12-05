@@ -58,18 +58,14 @@ func cnpjAutorEvento(chave string, c *cert.Certificado) string {
 
 // ConsultarProtocolo consulta a situação de uma NF-e pela chave de acesso (44 dígitos).
 func (cl *Cliente) ConsultarProtocolo(ctx context.Context, chave string) (*RetornoConsultaProtocolo, error) {
-	soapBody := fmt.Sprintf(
-		`<nfeConsultaNF xmlns="http://www.portalfiscal.inf.br/nfe/wsdl/NFeConsultaProtocolo4">`+
-			`<nfeDadosMsg>`+
-			`<consSitNFe versao="4.00" xmlns="http://www.portalfiscal.inf.br/nfe">`+
+	soapBody := cl.corpoSOAP("http://www.portalfiscal.inf.br/nfe/wsdl/NFeConsultaProtocolo4", "nfeConsultaNF", fmt.Sprintf(
+		`<consSitNFe versao="4.00" xmlns="http://www.portalfiscal.inf.br/nfe">`+
 			`<tpAmb>%s</tpAmb>`+
 			`<xServ>CONSULTAR</xServ>`+
 			`<chNFe>%s</chNFe>`+
-			`</consSitNFe>`+
-			`</nfeDadosMsg>`+
-			`</nfeConsultaNF>`,
+			`</consSitNFe>`,
 		string(cl.amb), chave,
-	)
+	))
 
 	respBody, err := cl.chamar(ctx, ServicoConsultaProtocolo, soapBody)
 	if err != nil {
@@ -174,17 +170,13 @@ func (cl *Cliente) Cancelar(ctx context.Context, chave, nProt, justificativa str
 		return nil, fmt.Errorf("sefaz: assinar evento: %w", err)
 	}
 
-	soapBody := fmt.Sprintf(
-		`<nfeRecepcaoEvento xmlns="http://www.portalfiscal.inf.br/nfe/wsdl/NFeRecepcaoEvento4">`+
-			`<nfeDadosMsg>`+
-			`<envEvento versao="1.00" xmlns="http://www.portalfiscal.inf.br/nfe">`+
+	soapBody := cl.corpoSOAP("http://www.portalfiscal.inf.br/nfe/wsdl/NFeRecepcaoEvento4", "nfeRecepcaoEvento", fmt.Sprintf(
+		`<envEvento versao="1.00" xmlns="http://www.portalfiscal.inf.br/nfe">`+
 			`<idLote>%d</idLote>`+
 			`%s`+
-			`</envEvento>`+
-			`</nfeDadosMsg>`+
-			`</nfeRecepcaoEvento>`,
+			`</envEvento>`,
 		time.Now().UnixMilli(), string(eventoAssinado),
-	)
+	))
 
 	respBody, err := cl.chamar(ctx, ServicoRecepcaoEvento, soapBody)
 	if err != nil {
@@ -308,17 +300,13 @@ func (cl *Cliente) CartaCorrecao(ctx context.Context, c *cert.Certificado, chNFe
 		return nil, fmt.Errorf("sefaz: assinar CC-e: %w", err)
 	}
 
-	soapBody := fmt.Sprintf(
-		`<nfeRecepcaoEvento xmlns="http://www.portalfiscal.inf.br/nfe/wsdl/NFeRecepcaoEvento4">`+
-			`<nfeDadosMsg>`+
-			`<envEvento versao="1.00" xmlns="http://www.portalfiscal.inf.br/nfe">`+
+	soapBody := cl.corpoSOAP("http://www.portalfiscal.inf.br/nfe/wsdl/NFeRecepcaoEvento4", "nfeRecepcaoEvento", fmt.Sprintf(
+		`<envEvento versao="1.00" xmlns="http://www.portalfiscal.inf.br/nfe">`+
 			`<idLote>%d</idLote>`+
 			`%s`+
-			`</envEvento>`+
-			`</nfeDadosMsg>`+
-			`</nfeRecepcaoEvento>`,
+			`</envEvento>`,
 		time.Now().UnixMilli(), string(eventoAssinado),
-	)
+	))
 
 	respBody, err := cl.chamar(ctx, ServicoRecepcaoEvento, soapBody)
 	if err != nil {
@@ -438,17 +426,13 @@ func (cl *Cliente) Manifestar(ctx context.Context, cnpj, chave, tipo, justificat
 		return nil, fmt.Errorf("sefaz: assinar evento manifestação: %w", err)
 	}
 
-	soapBody := fmt.Sprintf(
-		`<nfeRecepcaoEvento xmlns="http://www.portalfiscal.inf.br/nfe/wsdl/NFeRecepcaoEvento4">`+
-			`<nfeDadosMsg>`+
-			`<envEvento versao="1.00" xmlns="http://www.portalfiscal.inf.br/nfe">`+
+	soapBody := cl.corpoSOAP("http://www.portalfiscal.inf.br/nfe/wsdl/NFeRecepcaoEvento4", "nfeRecepcaoEvento", fmt.Sprintf(
+		`<envEvento versao="1.00" xmlns="http://www.portalfiscal.inf.br/nfe">`+
 			`<idLote>%d</idLote>`+
 			`%s`+
-			`</envEvento>`+
-			`</nfeDadosMsg>`+
-			`</nfeRecepcaoEvento>`,
+			`</envEvento>`,
 		time.Now().UnixMilli(), string(eventoAssinado),
-	)
+	))
 
 	respBody, err := cl.chamar(ctx, ServicoRecepcaoEvento, soapBody)
 	if err != nil {
@@ -544,12 +528,7 @@ func (cl *Cliente) inutilizarFaixa(ctx context.Context, c *cert.Certificado, cnp
 		return nil, fmt.Errorf("sefaz: assinar inutilização: %w", err)
 	}
 
-	soapBody := fmt.Sprintf(
-		`<nfeInutilizacaoNF xmlns="http://www.portalfiscal.inf.br/nfe/wsdl/NFeInutilizacao4">`+
-			`<nfeDadosMsg>%s</nfeDadosMsg>`+
-			`</nfeInutilizacaoNF>`,
-		string(inutAssinado),
-	)
+	soapBody := cl.corpoSOAP("http://www.portalfiscal.inf.br/nfe/wsdl/NFeInutilizacao4", "nfeInutilizacaoNF", string(inutAssinado))
 
 	respBody, err := cl.chamar(ctx, ServicoInutilizacao, soapBody)
 	if err != nil {
@@ -641,18 +620,14 @@ type RetornoStatusServico struct {
 
 // StatusServico consulta a disponibilidade do webservice SEFAZ.
 func (cl *Cliente) StatusServico(ctx context.Context) (*RetornoStatusServico, error) {
-	soapBody := fmt.Sprintf(
-		`<nfeStatusServicoNF xmlns="http://www.portalfiscal.inf.br/nfe/wsdl/NFeStatusServico4">`+
-			`<nfeDadosMsg>`+
-			`<consStatServ versao="4.00" xmlns="http://www.portalfiscal.inf.br/nfe">`+
+	soapBody := cl.corpoSOAP("http://www.portalfiscal.inf.br/nfe/wsdl/NFeStatusServico4", "nfeStatusServicoNF", fmt.Sprintf(
+		`<consStatServ versao="4.00" xmlns="http://www.portalfiscal.inf.br/nfe">`+
 			`<tpAmb>%s</tpAmb>`+
 			`<cUF>%s</cUF>`+
 			`<xServ>STATUS</xServ>`+
-			`</consStatServ>`+
-			`</nfeDadosMsg>`+
-			`</nfeStatusServicoNF>`,
+			`</consStatServ>`,
 		string(cl.amb), cl.cuf,
-	)
+	))
 
 	respBody, err := cl.chamar(ctx, ServicoStatusServico, soapBody)
 	if err != nil {

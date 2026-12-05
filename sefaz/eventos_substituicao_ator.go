@@ -112,17 +112,13 @@ func (cl *Cliente) enviarEvento(ctx context.Context, c *cert.Certificado, chave,
 	if err != nil {
 		return nil, fmt.Errorf("sefaz: assinar evento %s: %w", tpEvento, err)
 	}
-	soapBody := fmt.Sprintf(
-		`<nfeRecepcaoEvento xmlns="http://www.portalfiscal.inf.br/nfe/wsdl/NFeRecepcaoEvento4">`+
-			`<nfeDadosMsg>`+
-			`<envEvento versao="1.00" xmlns="http://www.portalfiscal.inf.br/nfe">`+
+	soapBody := cl.corpoSOAP("http://www.portalfiscal.inf.br/nfe/wsdl/NFeRecepcaoEvento4", "nfeRecepcaoEvento", fmt.Sprintf(
+		`<envEvento versao="1.00" xmlns="http://www.portalfiscal.inf.br/nfe">`+
 			`<idLote>%d</idLote>`+
 			`%s`+
-			`</envEvento>`+
-			`</nfeDadosMsg>`+
-			`</nfeRecepcaoEvento>`,
+			`</envEvento>`,
 		time.Now().UnixMilli(), string(eventoAssinado),
-	)
+	))
 	respBody, err := cl.chamar(ctx, ServicoRecepcaoEvento, soapBody)
 	if err != nil {
 		return nil, err
