@@ -94,7 +94,7 @@ func TestVProdLiq_NT2026008(t *testing.T) {
 
 // Trava da NT 2026.008: homologação sempre; produção só a partir de
 // 03/11/2026 00:00 -03:00; ValorLiquido "sim"/"nao" sobrepõe. Itens e total
-// juntos. Sem os campos, valida contra o PL_010 v1.30 original.
+// juntos. O PL_010i já traz vUnComLiq/vProdLiq/vProdLiqTot opcionais.
 func TestVProdLiq_Trava(t *testing.T) {
 	brt := time.FixedZone("BRT", -3*3600)
 	casos := []struct {
@@ -108,7 +108,6 @@ func TestVProdLiq_Trava(t *testing.T) {
 		{"homolog_override_nao", "2", "nao", time.Date(2026, 10, 27, 10, 0, 0, 0, brt), false},
 		{"producao_override_sim", "1", "sim", time.Date(2026, 11, 2, 23, 59, 0, 0, brt), true},
 	}
-	original := xsdOriginal(t)
 	for _, c := range casos {
 		for nome, base := range map[string]builder.EntradaNFe{"nfe55": entradaExemplo(), "nfce65": entradaNFCe()} {
 			t.Run(c.nome+"/"+nome, func(t *testing.T) {
@@ -128,11 +127,7 @@ func TestVProdLiq_Trava(t *testing.T) {
 				if strings.Contains(s, "<vProdLiqTot>") != c.gera {
 					t.Errorf("vProdLiqTot presente=%v, gera=%v", !c.gera, c.gera)
 				}
-				if c.gera {
-					validarXSD(t, xmlBytes)
-				} else {
-					validarXSDEm(t, xmlBytes, original)
-				}
+				validarXSD(t, xmlBytes)
 			})
 		}
 	}

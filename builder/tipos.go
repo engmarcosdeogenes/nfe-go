@@ -228,7 +228,7 @@ type ICMSUFDest struct {
 
 // IBSCBS — grupo UB12/UB15 da NT 2025.002-RTC (reforma tributária, LC
 // 214/2025), elemento <IBSCBS> = tipo TTribNFe real (DFeTiposBasicos_v1.00.xsd,
-// pacote PL_010e_v1.02, conferido linha a linha — não é tabela de PDF).
+// pacote PL_010i (NT 2026.005 v1.01), conferido linha a linha — não é tabela de PDF).
 // GIBSCBS/GIBSCBSMono/GTransfCred/GAjusteCompet são as 4 opções do choice
 // XSD (exatamente 1 preenchida, conforme o CST): regular, monofasia (CST
 // 620), transferência de crédito (CST 800), ajuste de competência (CST 811).
