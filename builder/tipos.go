@@ -115,7 +115,9 @@ type Emitente struct {
 	EnderEmit EnderecoEmit `xml:"enderEmit"`
 	IE        string       `xml:"IE"` // obrigatório pelo schema (confirmado via xmllint contra nfe_v4.00.xsd)
 	IEST      string       `xml:"IEST,omitempty"`
-	CRT       string       `xml:"CRT"` // 1=Simples, 2=Simples Excesso, 3=Normal
+	CRT       string       `xml:"CRT"` // 1=Simples, 2=Simples Excesso, 3=Normal, 4=MEI
+	// C21a (NT 2026.005): logo depois de CRT; vazio = omitido.
+	TpRegimeIBSCBS string `xml:"tpRegimeIBSCBS,omitempty"`
 }
 
 type EnderecoEmit struct {
@@ -193,8 +195,10 @@ type Produto struct {
 	VDesc     string `xml:"vDesc,omitempty"`
 	VOutro    string `xml:"vOutro,omitempty"`
 	IndTot    string `xml:"indTot"` // 1=compõe total da NF-e
-	XPed      string `xml:"xPed,omitempty"`
-	NItemPed  string `xml:"nItemPed,omitempty"`
+	// I17d (NT 2026.005): depois de indTot/indBemMovelUsado, antes de DI/xPed.
+	CAtivSN  string `xml:"cAtivSN,omitempty"`
+	XPed     string `xml:"xPed,omitempty"`
+	NItemPed string `xml:"nItemPed,omitempty"`
 }
 
 // ── Impostos ─────────────────────────────────────────────────────────────────
@@ -246,9 +250,27 @@ type IBSCBS struct {
 	GIBSCBSMono     *GIBSCBSMono     `xml:"gIBSCBSMono,omitempty"`
 	GTransfCred     *GTransfCred     `xml:"gTransfCred,omitempty"`
 	GAjusteCompet   *GAjusteCompet   `xml:"gAjusteCompet,omitempty"`
+	GTribSN         *GTribSN         `xml:"gTribSN,omitempty"` // NT 2026.005 UB115a, depois do choice e antes de gEstornoCred
 	GEstornoCred    *GEstornoCred    `xml:"gEstornoCred,omitempty"`
 	GCredPresOper   *GCredPresOper   `xml:"gCredPresOper,omitempty"`
 	GCredPresIBSZFM *GCredPresIBSZFM `xml:"gCredPresIBSZFM,omitempty"`
+}
+
+// GTribSN — composição do IBS/CBS do Simples Nacional (NT 2026.005, UB115a).
+// gIBSSN é opcional; gCBSSN é obrigatório quando o grupo existe.
+type GTribSN struct {
+	GIBSSN *GIBSSN `xml:"gIBSSN,omitempty"`
+	GCBSSN GCBSSN  `xml:"gCBSSN"`
+}
+
+type GIBSSN struct {
+	PIBSSN string `xml:"pIBSSN"`
+	VIBSSN string `xml:"vIBSSN"`
+}
+
+type GCBSSN struct {
+	PCBSSN string `xml:"pCBSSN"`
+	VCBSSN string `xml:"vCBSSN"`
 }
 
 type GIBSCBS struct {
@@ -669,9 +691,15 @@ type Total struct {
 // nunca omitidos. gMono e gEstornoCred são opcionais (minOccurs=0) e ficam
 // de fora -- não implementamos monofasia nem estorno de crédito.
 type IBSCBSTot struct {
-	VBCIBSCBS string       `xml:"vBCIBSCBS"`
-	GIBS      GIBSTotal    `xml:"gIBS"`
-	GCBS      GCBSTotalIBS `xml:"gCBS"`
+	VBCIBSCBS string        `xml:"vBCIBSCBS"`
+	GIBS      *GIBSTotal    `xml:"gIBS,omitempty"` // omitidos quando nenhum item tem gIBSCBS (só gTribSN)
+	GCBS      *GCBSTotalIBS `xml:"gCBS,omitempty"`
+	GTribSN   *GTribSNTotal `xml:"gTribSN,omitempty"` // NT 2026.005 W59h: soma dos itens
+}
+
+type GTribSNTotal struct {
+	VIBSSN string `xml:"vIBSSN"`
+	VCBSSN string `xml:"vCBSSN"`
 }
 
 type GIBSTotal struct {

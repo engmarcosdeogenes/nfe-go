@@ -29,7 +29,7 @@ func TestIBSCBS_AliquotaInvalidaRecusa(t *testing.T) {
 	for _, ib := range []EntradaIBSCBS{{AliqCBS: -0.9}, {AliqCBS: 0.9, PercentualReducao: 101}} {
 		ib := ib
 		item := EntradaItem{Quantidade: 1, VUnitario: 10, ICMS: EntradaICMS{CST: "00", Aliq: 12}, IBSCBS: &ib}
-		if _, _, err := montarImposto(item, "3", 0, 0, 0); err == nil {
+		if _, _, err := montarImposto(item, "3", "", 0, 0, 0); err == nil {
 			t.Errorf("%+v: esperava erro", ib)
 		}
 	}

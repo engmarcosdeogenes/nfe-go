@@ -124,8 +124,12 @@ type EntradaEmitente struct {
 	Nome     string
 	Fantasia string
 	IE       string
-	CRT      string // "1", "2" ou "3"
-	End      EntradaEndereco
+	CRT      string // "1", "2", "3" ou "4" (MEI)
+	// TpRegimeIBSCBS (NT 2026.005, C21a): "" = omitido. "1" só com CRT 1/2
+	// (opção pelo regime regular); "2", "3" e "4" só com CRT 3 (Regime Normal
+	// com opção pendente pelo Simples).
+	TpRegimeIBSCBS string
+	End            EntradaEndereco
 }
 
 // EntradaAutXML identifica 1 terceiro autorizado a baixar o XML — CNPJ ou CPF.
@@ -159,13 +163,16 @@ type EntradaEndereco struct {
 }
 
 type EntradaItem struct {
-	CProd      string // código interno do produto
-	CEAN       string // código de barras EAN-13 (ou "SEM GTIN")
-	Nome       string
-	NCM        string // ex: "73089090" para estruturas metálicas
-	CEST       string // Código Especificador da Substituição Tributária — vazio se não aplicável
-	CFOP       string // ex: "5102"
-	CBenef     string // código de benefício fiscal (Convênio ICMS 190/17) -- vazio se o item não tem benefício
+	CProd  string // código interno do produto
+	CEAN   string // código de barras EAN-13 (ou "SEM GTIN")
+	Nome   string
+	NCM    string // ex: "73089090" para estruturas metálicas
+	CEST   string // Código Especificador da Substituição Tributária — vazio se não aplicável
+	CFOP   string // ex: "5102"
+	CBenef string // código de benefício fiscal (Convênio ICMS 190/17) -- vazio se o item não tem benefício
+	// CAtivSN (NT 2026.005, I17d): "01","02","03","04" ou "90". Obrigatório nos
+	// itens com IBSCBS quando CRT 1/2, ou CRT 3 com TpRegimeIBSCBS 2/3/4.
+	CAtivSN    string
 	Unidade    string // "UN", "KG", "M2", etc.
 	Quantidade float64
 	VUnitario  float64
@@ -217,6 +224,16 @@ type EntradaIBSCBS struct {
 	AliqIBSUF  float64 // % de competência da UF
 	AliqIBSMun float64 // % de competência do Município
 	AliqCBS    float64 // %
+	// AliqIBSSN/AliqCBSSN (NT 2026.005): alíquotas efetivas do Simples Nacional
+	// em % (pIBSSN/pCBSSN, até 4 casas); vIBSSN/vCBSSN = vBC x alíquota. Só
+	// valem quando o regime do emitente manda gTribSN (ver FormaIBSCBS).
+	AliqIBSSN float64
+	AliqCBSSN float64
+	// Forma: nil = a biblioteca decide pela tabela 2.3 da NT 2026.005 a partir
+	// de (CRT, TpRegimeIBSCBS). Não nil substitui a tabela — para devolução e
+	// retorno por recusa (finNFe 4, 5 com tpNFCredito 03/06, 6 com tpNFDebito
+	// 09), cujo IBSCBS deve espelhar o item da nota referenciada (NT §2.4).
+	Forma *FormaIBSCBS
 	// PercentualReducao — grupo gRed (redução de alíquota, LC 214/25 art.
 	// 125 e Anexos II-X: saúde/educação/insumo agropecuário/cultura em
 	// 60%, cesta básica/produtos in natura em 100%). 0 = sem redução
@@ -224,6 +241,14 @@ type EntradaIBSCBS struct {
 	// NCM/serviço->percentual embutida na lib, mesma filosofia do resto
 	// deste struct.
 	PercentualReducao float64
+}
+
+// FormaIBSCBS descreve quais grupos o item leva (override da tabela 2.3).
+type FormaIBSCBS struct {
+	GIBSCBS    bool // emite gIBSCBS
+	AliqZerada bool // gIBSCBS com pIBSUF/pIBSMun/pCBS = 0 (CRT 2 sem regime regular)
+	IBSSN      bool // gTribSN/gIBSSN (exige CBSSN)
+	CBSSN      bool // gTribSN/gCBSSN
 }
 
 type EntradaICMS struct {
@@ -706,11 +731,12 @@ func (s *InfNFeSupl) XMLFragment() string {
 
 func montarEmitente(e EntradaEmitente) Emitente {
 	return Emitente{
-		CNPJ:  FormatarCNPJ(e.CNPJ),
-		XNome: e.Nome,
-		XFant: e.Fantasia,
-		IE:    FormatarIE(e.IE),
-		CRT:   e.CRT,
+		CNPJ:           FormatarCNPJ(e.CNPJ),
+		XNome:          e.Nome,
+		XFant:          e.Fantasia,
+		IE:             FormatarIE(e.IE),
+		CRT:            e.CRT,
+		TpRegimeIBSCBS: e.TpRegimeIBSCBS,
 		EnderEmit: EnderecoEmit{
 			XLgr:    e.End.Logradouro,
 			Nro:     e.End.Numero,
@@ -807,6 +833,8 @@ func montarDetalhes(e EntradaNFe) ([]Detalhe, ICMSTot, *IBSCBSTot, error) {
 	vFCPUFDestTotal := 0.0
 	vTotTribTotal := 0.0
 	temIBSCBS := false
+	temSN := false // algum item com gTribSN (NT 2026.005)
+	vIBSSNTotal, vCBSSNTotal := 0.0, 0.0
 	temDIFAL := false
 
 	for i, item := range e.Itens {
@@ -814,7 +842,7 @@ func montarDetalhes(e EntradaNFe) ([]Detalhe, ICMSTot, *IBSCBSTot, error) {
 		vProdTotal += vProd
 		vDescTotal += item.VDesconto
 
-		imp, totItem, err := montarImposto(item, e.Emitente.CRT, rateioFrete[i], rateioSeg[i], rateioOutro[i])
+		imp, totItem, err := montarImposto(item, e.Emitente.CRT, e.Emitente.TpRegimeIBSCBS, rateioFrete[i], rateioSeg[i], rateioOutro[i])
 		if err != nil {
 			return nil, ICMSTot{}, nil, err
 		}
@@ -835,7 +863,12 @@ func montarDetalhes(e EntradaNFe) ([]Detalhe, ICMSTot, *IBSCBSTot, error) {
 		vICMSUFRemetTotal += totItem.vICMSUFRemet
 		vFCPUFDestTotal += totItem.vFCPUFDest
 		temDIFAL = temDIFAL || item.ICMSUFDest != nil
-		if item.IBSCBS != nil {
+		if totItem.temGTribSN {
+			temSN = true
+			vIBSSNTotal += totItem.vIBSSN
+			vCBSSNTotal += totItem.vCBSSN
+		}
+		if totItem.temGIBSCBS {
 			temIBSCBS = true
 			vBCIBSCBSTotal += totItem.vBCIBSCBS
 			vIBSUFTotal += totItem.vIBSUF
@@ -872,6 +905,7 @@ func montarDetalhes(e EntradaNFe) ([]Detalhe, ICMSTot, *IBSCBSTot, error) {
 				VUnTrib:  fmtVal(item.VUnitario),
 				VDesc:    fmtValOmitZero(item.VDesconto),
 				IndTot:   "1",
+				CAtivSN:  item.CAtivSN,
 			},
 			Imposto: imp,
 		}
@@ -931,20 +965,25 @@ func montarDetalhes(e EntradaNFe) ([]Detalhe, ICMSTot, *IBSCBSTot, error) {
 	}
 
 	var ibscbsTot *IBSCBSTot
-	if temIBSCBS {
-		ibscbsTot = &IBSCBSTot{
-			VBCIBSCBS: fmtVal(vBCIBSCBSTotal),
-			GIBS: GIBSTotal{
+	if temIBSCBS || temSN {
+		// vBCIBSCBS é obrigatório no schema (TIBSCBSMonoTot); gIBS/gCBS são
+		// opcionais e saem só quando algum item tem gIBSCBS.
+		ibscbsTot = &IBSCBSTot{VBCIBSCBS: fmtVal(vBCIBSCBSTotal)}
+		if temIBSCBS {
+			ibscbsTot.GIBS = &GIBSTotal{
 				GIBSUF:           GIBSUFTotal{VDif: "0.00", VDevTrib: "0.00", VIBSUF: fmtVal(vIBSUFTotal)},
 				GIBSMun:          GIBSMunTotal{VDif: "0.00", VDevTrib: "0.00", VIBSMun: fmtVal(vIBSMunTotal)},
 				VIBS:             fmtVal(vIBSTotal),
 				VCredPres:        "0.00",
 				VCredPresCondSus: "0.00",
-			},
-			GCBS: GCBSTotalIBS{
+			}
+			ibscbsTot.GCBS = &GCBSTotalIBS{
 				VDif: "0.00", VDevTrib: "0.00", VCBS: fmtVal(vCBSTotal),
 				VCredPres: "0.00", VCredPresCondSus: "0.00",
-			},
+			}
+		}
+		if temSN {
+			ibscbsTot.GTribSN = &GTribSNTotal{VIBSSN: fmtVal(vIBSSNTotal), VCBSSN: fmtVal(vCBSSNTotal)}
 		}
 	}
 
@@ -1031,15 +1070,26 @@ type totaisItem struct {
 	vIPI                                   float64
 	vBCIBSCBS, vIBSUF, vIBSMun, vIBS, vCBS float64
 	vICMSUFDest, vICMSUFRemet, vFCPUFDest  float64
+	// NT 2026.005: gIBSCBS emitido? gTribSN emitido (e valores)?
+	temGIBSCBS, temGTribSN bool
+	vIBSSN, vCBSSN         float64
 }
 
-func montarImposto(item EntradaItem, crt string, vFrete, vSeg, vOutro int64) (Imposto, totaisItem, error) {
+func montarImposto(item EntradaItem, crt, tpRegime string, vFrete, vSeg, vOutro int64) (Imposto, totaisItem, error) {
+	imp, tot, err := montarImpostoTrib(item, crt, vFrete, vSeg, vOutro)
+	if err != nil {
+		return imp, tot, err
+	}
+	return imp, tot, aplicarIBSCBS(item, crt, tpRegime, vFrete, vSeg, vOutro, &imp, &tot)
+}
+
+func montarImpostoTrib(item EntradaItem, crt string, vFrete, vSeg, vOutro int64) (Imposto, totaisItem, error) {
 	imp := Imposto{}
 
 	icms := &ICMS{}
 	orig := strings.TrimSpace(item.ICMS.Orig)
 	cst := item.ICMS.CST
-	if len(cst) == 3 && cst[0] >= '0' && cst[0] <= '8' && crt != "1" && crt != "2" {
+	if len(cst) == 3 && cst[0] >= '0' && cst[0] <= '8' && crt != "1" && crt != "2" && crt != "4" {
 		// "200" = origem 2 + CST 00 (formato de tabela de contador / DANFE)
 		if orig == "" {
 			orig = cst[:1]
@@ -1052,8 +1102,8 @@ func montarImposto(item EntradaItem, crt string, vFrete, vSeg, vOutro int64) (Im
 	if len(orig) != 1 || orig[0] < '0' || orig[0] > '8' {
 		return Imposto{}, totaisItem{}, fmt.Errorf("builder: origem da mercadoria %q inválida (item %q) — use 0 a 8", item.ICMS.Orig, item.CProd)
 	}
-	// Simples Nacional (CRT 1 ou 2)
-	if crt == "1" || crt == "2" {
+	// Simples Nacional (CRT 1, 2 ou 4 MEI — o MEI usa CSOSN)
+	if crt == "1" || crt == "2" || crt == "4" {
 		csosn := item.ICMS.CSOSN
 		if csosn == "" {
 			csosn = "400" // isento/sem destaque (mais comum no SN)
@@ -1304,8 +1354,20 @@ func montarImposto(item EntradaItem, crt string, vFrete, vSeg, vOutro int64) (Im
 		tot.vICMSUFDest, tot.vICMSUFRemet, tot.vFCPUFDest = vICMSUFDest, vICMSUFRemet, vFCPUFDest
 	}
 
-	if item.IBSCBS != nil {
+	return imp, tot, nil
+}
+
+// aplicarIBSCBS monta o grupo IBSCBS do item sobre o imposto já calculado
+// (ICMS/PIS/COFINS), valendo para todos os CRT — o ramo do Simples retorna
+// antes do Regime Normal, por isso isto fica fora de montarImpostoTrib.
+func aplicarIBSCBS(item EntradaItem, crt, tpRegime string, vFrete, vSeg, vOutro int64, impP *Imposto, totP *totaisItem) error {
+	imp, tot := impP, totP
+	vProd := item.Quantidade * item.VUnitario
+	// MEI (CRT 4) não informa o grupo IBSCBS (NT 2026.005 §2.3): descartado
+	// mesmo que o chamador passe.
+	if item.IBSCBS != nil && crt != "4" {
 		ib := item.IBSCBS
+		forma := formaIBSCBS(crt, tpRegime, ib)
 		// vBC do item (LC 214/2025 art. 12 §1º IV e VI, §2º III e V; NT
 		// 2025.002-RTC v1.53, regra UB16-10): vProd + vFrete + vSeg + vOutro
 		// - vDesc - vPIS - vCOFINS - vICMS - vICMSUFDest - vFCP -
@@ -1315,8 +1377,8 @@ func montarImposto(item EntradaItem, crt string, vFrete, vSeg, vOutro int64) (Im
 		// §2º V exclui ICMS/PIS/COFINS de 2026 a 2032 e esses tributos
 		// acabam nessa janela, então deduz o que a nota carrega, sem
 		// chave por ano.
-		if ib.AliqIBSUF < 0 || ib.AliqIBSMun < 0 || ib.AliqCBS < 0 || ib.PercentualReducao < 0 || ib.PercentualReducao > 100 {
-			return imp, tot, fmt.Errorf("IBSCBS: alíquota negativa ou redução fora de 0..100")
+		if ib.AliqIBSUF < 0 || ib.AliqIBSMun < 0 || ib.AliqCBS < 0 || ib.AliqIBSSN < 0 || ib.AliqCBSSN < 0 || ib.PercentualReducao < 0 || ib.PercentualReducao > 100 {
+			return fmt.Errorf("IBSCBS: alíquota negativa ou redução fora de 0..100")
 		}
 		vBCc := centXML(vProd) + vFrete + vSeg + vOutro - centXML(item.VDesconto) -
 			centXML(tot.vPIS) - centXML(tot.vCOFINS) - centXML(tot.vICMS) -
@@ -1330,7 +1392,11 @@ func montarImposto(item EntradaItem, crt string, vFrete, vSeg, vOutro int64) (Im
 		// gRed: com redução, pAliqEfet = alíquota × (1 - pRedAliq/100)
 		// arredondada HALF_EVEN a 4 casas, e o valor sai DELA (NT v1.53
 		// p. 45). pIBSUF/pIBSMun/pCBS continuam mostrando a nominal.
-		red := int64(math.Round(ib.PercentualReducao * 10000))
+		redPct := ib.PercentualReducao
+		if forma.AliqZerada {
+			redPct = 0
+		}
+		red := int64(math.Round(redPct * 10000))
 		aliq := func(a float64) (nominal, efet int64) {
 			nominal = int64(math.Round(a * 10000))
 			efet = nominal
@@ -1339,9 +1405,13 @@ func montarImposto(item EntradaItem, crt string, vFrete, vSeg, vOutro int64) (Im
 			}
 			return
 		}
-		nomUF, efUF := aliq(ib.AliqIBSUF)
-		nomMun, efMun := aliq(ib.AliqIBSMun)
-		nomCBS, efCBS := aliq(ib.AliqCBS)
+		aUF, aMun, aCBS := ib.AliqIBSUF, ib.AliqIBSMun, ib.AliqCBS
+		if forma.AliqZerada { // CRT 2 sem regime regular: gIBSCBS com alíquota zerada
+			aUF, aMun, aCBS = 0, 0, 0
+		}
+		nomUF, efUF := aliq(aUF)
+		nomMun, efMun := aliq(aMun)
+		nomCBS, efCBS := aliq(aCBS)
 
 		// Cada valor do item é arredondado a centavos ANTES de entrar no
 		// total: a SEFAZ soma os valores impressos nos itens e compara com
@@ -1359,26 +1429,66 @@ func montarImposto(item EntradaItem, crt string, vFrete, vSeg, vOutro int64) (Im
 		gIBSUF := GIBSUF{PIBSUF: fmtAliq(nomUF), VIBSUF: fmtVal(vIBSUF)}
 		gIBSMun := GIBSMun{PIBSMun: fmtAliq(nomMun), VIBSMun: fmtVal(vIBSMun)}
 		gCBS := GCBS{PCBS: fmtAliq(nomCBS), VCBS: fmtVal(vCBS)}
-		if ib.PercentualReducao > 0 {
+		if redPct > 0 {
 			gIBSUF.GRed = &GRed{PRedAliq: fmtAliq(red), PAliqEfet: fmtAliq(efUF)}
 			gIBSMun.GRed = &GRed{PRedAliq: fmtAliq(red), PAliqEfet: fmtAliq(efMun)}
 			gCBS.GRed = &GRed{PRedAliq: fmtAliq(red), PAliqEfet: fmtAliq(efCBS)}
 		}
 
-		imp.IBSCBS = &IBSCBS{
-			CST: ib.CST, ClassTrib: ib.ClassTrib,
-			GIBSCBS: &GIBSCBS{
+		imp.IBSCBS = &IBSCBS{CST: ib.CST, ClassTrib: ib.ClassTrib}
+		if forma.GIBSCBS {
+			imp.IBSCBS.GIBSCBS = &GIBSCBS{
 				VBC:     fmtVal(vBCIBSCBS),
 				GIBSUF:  gIBSUF,
 				GIBSMun: gIBSMun,
 				VIBS:    fmtVal(vIBS),
 				GCBS:    gCBS,
-			},
+			}
+			tot.temGIBSCBS = true
+			tot.vBCIBSCBS, tot.vIBSUF, tot.vIBSMun, tot.vIBS, tot.vCBS = vBCIBSCBS, vIBSUF, vIBSMun, vIBS, vCBS
 		}
-		tot.vBCIBSCBS, tot.vIBSUF, tot.vIBSMun, tot.vIBS, tot.vCBS = vBCIBSCBS, vIBSUF, vIBSMun, vIBS, vCBS
+		if forma.CBSSN {
+			// Mesma base (vBC, UB16-10) e mesmo HALF_EVEN dos demais valores.
+			sn := &GTribSN{}
+			pCBS := int64(math.Round(ib.AliqCBSSN * 10000))
+			vCBSSN := float64(divHalfEven(uint64(vBCc), uint64(pCBS), 1_000_000)) / 100
+			sn.GCBSSN = GCBSSN{PCBSSN: fmtAliq(pCBS), VCBSSN: fmtVal(vCBSSN)}
+			if forma.IBSSN {
+				pIBS := int64(math.Round(ib.AliqIBSSN * 10000))
+				vIBSSN := float64(divHalfEven(uint64(vBCc), uint64(pIBS), 1_000_000)) / 100
+				sn.GIBSSN = &GIBSSN{PIBSSN: fmtAliq(pIBS), VIBSSN: fmtVal(vIBSSN)}
+				tot.vIBSSN = vIBSSN
+			}
+			imp.IBSCBS.GTribSN = sn
+			tot.temGTribSN, tot.vCBSSN = true, vCBSSN
+		}
 	}
 
-	return imp, tot, nil
+	return nil
+}
+
+// formaIBSCBS aplica a tabela 2.3 da NT 2026.005 (CRT x tpRegimeIBSCBS) ou o
+// override Forma. CST 620 (monofásico) nunca leva gTribSN.
+func formaIBSCBS(crt, tp string, ib *EntradaIBSCBS) FormaIBSCBS {
+	if ib.Forma != nil {
+		return *ib.Forma
+	}
+	f := FormaIBSCBS{GIBSCBS: true}
+	switch {
+	case crt == "1" && tp == "":
+		f = FormaIBSCBS{IBSSN: true, CBSSN: true}
+	case crt == "2" && tp == "":
+		f = FormaIBSCBS{GIBSCBS: true, AliqZerada: true, CBSSN: true}
+	case crt == "3" && tp == "2":
+		f.IBSSN, f.CBSSN = true, true
+	case crt == "3" && tp == "3":
+		f.CBSSN = true
+	}
+	if ib.CST == "620" {
+		// gIBSCBSMono ainda não é montado pelo builder; mantém o gIBSCBS de sempre.
+		return FormaIBSCBS{GIBSCBS: true}
+	}
+	return f
 }
 
 // stItem é o ICMS-ST prospectivo de um item, pronto para os grupos 10/30/70/SN201/SN202.
@@ -1692,6 +1802,9 @@ func validarEntrada(e EntradaNFe) error {
 			return fmt.Errorf("item %d sem descrição (xProd)", i+1)
 		}
 	}
+	if err := validarSimplesIBSCBS(e); err != nil {
+		return err
+	}
 	if err := validarTpNF(e); err != nil {
 		return err
 	}
@@ -1699,6 +1812,41 @@ func validarEntrada(e EntradaNFe) error {
 		return err
 	}
 	return validarCobranca(e)
+}
+
+// exigeCAtivSN: NT 2026.005 §2.2 — CRT 1/2, ou CRT 3 com tpRegimeIBSCBS 2/3/4.
+func exigeCAtivSN(crt, tp string) bool {
+	return crt == "1" || crt == "2" || (crt == "3" && tp != "" && tp != "1")
+}
+
+// validarSimplesIBSCBS confere tpRegimeIBSCBS x CRT, cAtivSN e o override Forma
+// (NT 2026.005). Erros nomeiam o item para não virar "Falha no Schema" na SEFAZ.
+func validarSimplesIBSCBS(e EntradaNFe) error {
+	crt, tp := e.Emitente.CRT, e.Emitente.TpRegimeIBSCBS
+	switch {
+	case tp == "":
+	case tp == "1" && (crt == "1" || crt == "2"):
+	case (tp == "2" || tp == "3" || tp == "4") && crt == "3":
+	default:
+		return fmt.Errorf("tpRegimeIBSCBS %q inválido para CRT %q (\"1\" só com CRT 1/2; \"2\", \"3\" e \"4\" só com CRT 3)", tp, crt)
+	}
+	for i, it := range e.Itens {
+		switch it.CAtivSN {
+		case "", "01", "02", "03", "04", "90":
+		default:
+			return fmt.Errorf("item %d: cAtivSN %q inválido (use 01, 02, 03, 04 ou 90)", i+1, it.CAtivSN)
+		}
+		if it.IBSCBS == nil || crt == "4" {
+			continue
+		}
+		if it.CAtivSN == "" && exigeCAtivSN(crt, tp) {
+			return fmt.Errorf("item %d: cAtivSN obrigatório para emitente do Simples Nacional (CRT %s, tpRegimeIBSCBS %q)", i+1, crt, tp)
+		}
+		if f := it.IBSCBS.Forma; f != nil && f.IBSSN && !f.CBSSN {
+			return fmt.Errorf("item %d: Forma.IBSSN exige Forma.CBSSN (gCBSSN é obrigatório dentro de gTribSN)", i+1)
+		}
+	}
+	return nil
 }
 
 // somarVProdLiq soma os vProdLiq já formatados, em centavos: a regra 1283
