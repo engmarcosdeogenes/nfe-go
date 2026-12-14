@@ -833,7 +833,7 @@ type DetalhePag struct {
 	// 12=vale presente, 13=vale combustível, 15=boleto, 90=sem pagamento, 99=outros
 	XPag string `xml:"xPag,omitempty"` // obrigatório quando tPag=99
 	VPag string `xml:"vPag"`
-	Card *Card  `xml:"card,omitempty"` // grupo do cartão -- presente quando tPag=03 ou 04
+	Card *Card  `xml:"card,omitempty"` // grupo do cartão -- obrigatório em tPag=03, 04 e 17; só permitido em 03, 04, 10-13, 15, 17 e 18 (YA04-10/20)
 }
 
 // Card é o grupo de pagamento por cartão (detPag/card) -- tpIntegra é o único

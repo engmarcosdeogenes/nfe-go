@@ -334,8 +334,9 @@ type EntradaPagamento struct {
 	Valor  float64
 	APrazo bool
 
-	// Cartão (Forma="03" crédito ou "04" débito) -- TBand preenchido dispara o
-	// grupo card. TpIntegra vazio assume "2" (não integrado): a maioria dos
+	// Grupo card: sempre para Forma "03" crédito, "04" débito e "17" PIX
+	// (YA04-10, senão cStat 391); para 10, 11, 12, 13, 15 e 18 só se algum dos
+	// campos abaixo vier preenchido; nunca nos demais (YA04-20). TpIntegra vazio assume "2" (não integrado): a maioria dos
 	// emitentes não roda o pagamento pelo próprio sistema, só registra a
 	// bandeira usada na maquininha de terceiro.
 	TBand             string // 01=Visa, 02=Mastercard, 03=Amex, 06=Elo, 07=Hipercard... tabela oficial por código
@@ -1693,9 +1694,15 @@ func montarPagamento(ps []EntradaPagamento) Pagamento {
 			xPag = "Outros" // xPag é obrigatório quando tPag=99
 		}
 		var card *Card
-		// Crédito/débito sem o grupo card: NFC-e volta cStat 391. Sem
-		// bandeira, basta o tpIntegra (2 = maquininha não integrada).
-		if p.TBand != "" || p.Forma == "03" || p.Forma == "04" {
+		// YA04-10: 03, 04 e 17 (PIX) exigem o grupo card (sem ele, cStat 391);
+		// sem bandeira basta o tpIntegra (2 = não integrado). YA04-20: nos
+		// demais tPag o card só vale para 10-13, 15 e 18, e só se houver dado.
+		// Fora dessa lista o card nunca sai, mesmo com TBand.
+		obrig := p.Forma == "03" || p.Forma == "04" || p.Forma == "17"
+		opcional := (p.Forma == "10" || p.Forma == "11" || p.Forma == "12" || p.Forma == "13" ||
+			p.Forma == "15" || p.Forma == "18") &&
+			(p.TBand != "" || p.TpIntegra != "" || p.CNPJCredenciadora != "" || p.CAut != "")
+		if obrig || opcional {
 			tpIntegra := p.TpIntegra
 			if tpIntegra == "" {
 				tpIntegra = "2"

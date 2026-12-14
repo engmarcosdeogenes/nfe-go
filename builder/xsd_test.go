@@ -89,6 +89,8 @@ func TestXSD_VariantesDoBuilder(t *testing.T) {
 	destCPF.Dest.CNPJ, destCPF.Dest.CPF, destCPF.Dest.IndIEDest, destCPF.Dest.IE = "", "12345678901", "9", ""
 	cartao := entradaExemplo()
 	cartao.Pagamento = []builder.EntradaPagamento{{Forma: "03", Valor: 200, TBand: "01", CNPJCredenciadora: "11222333000181"}}
+	nfcePix := entradaNFCe()
+	nfcePix.Pagamento = []builder.EntradaPagamento{{Forma: "01", Valor: 20}, {Forma: "17", Valor: 30}}
 	cnpjAlfa := entradaExemplo()
 	cnpjAlfa.Emitente.CNPJ, cnpjAlfa.Dest.CNPJ = "12.abc.345/01de-35", "12ABC34501DE35"
 	interestadual := com(entradaCRT3(), difal)
@@ -122,6 +124,7 @@ func TestXSD_VariantesDoBuilder(t *testing.T) {
 		"pagto_cartao":      cartao,
 		"cnpj_alfanum":      cnpjAlfa,
 		"nfce":              entradaNFCe(),
+		"nfce_pix":          nfcePix,
 		"sn_crt1_gtribsn":   nfSN("55", "1", "", "01", ibSN()),
 		"sn_crt2_zerada":    nfSN("55", "2", "", "01", ibSN()),
 		"sn_crt3_tp2":       nfSN("55", "3", "2", "01", ibSN()),
