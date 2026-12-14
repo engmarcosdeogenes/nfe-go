@@ -51,6 +51,11 @@ const (
 	// (hom1.nfe.fazenda.gov.br/NFeRecepcaoEvento4/NFeRecepcaoEvento4.asmx?WSDL);
 	// usar a action estadual aqui derruba com SOAP Fault "action not recognized".
 	ServicoRecepcaoEventoAN Servico = "NFeRecepcaoEventoAN"
+
+	// ServicoRecepcaoEventoSVRS é o NFeRecepcaoEvento4 da SVRS para qualquer UF:
+	// os eventos da Reforma (NT 2026.011, cOrgao=92) são autorizados lá, não no
+	// autorizador do estado (ex.: GO).
+	ServicoRecepcaoEventoSVRS Servico = "NFeRecepcaoEventoSVRS"
 )
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -217,6 +222,13 @@ func ObterURL(cUF string, srv Servico, amb Ambiente) string {
 			return "https://www1.nfe.fazenda.gov.br/NFeDistribuicaoDFe/NFeDistribuicaoDFe.asmx"
 		}
 		return "https://hom1.nfe.fazenda.gov.br/NFeDistribuicaoDFe/NFeDistribuicaoDFe.asmx"
+	}
+	// Serviços centralizados: a UF do cliente não escolhe o endereço.
+	switch srv {
+	case ServicoRecepcaoEventoSVRS:
+		cUF, srv = "", ServicoRecepcaoEvento // cai no svrs abaixo
+	case ServicoRecepcaoEventoAN:
+		cUF = "91"
 	}
 	tabela, ok := endpointsPorUF[cUF]
 	if !ok {

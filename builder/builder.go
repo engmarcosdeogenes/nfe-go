@@ -51,15 +51,19 @@ func gerarValorLiquido(e EntradaNFe) bool {
 
 type EntradaNFe struct {
 	// Identificação
-	Serie    string    // ex: "1"
-	NNF      string    // número da nota ex: "42"
-	DhEmi    time.Time // data/hora de emissão
-	NatOp    string    // "VENDA DE MERCADORIA"
-	TpAmb    string    // "1"=produção "2"=homologação
-	FinNFe   string    // "1"=normal
-	TpNF     string    // "0"=entrada "1"=saída; vazio = "1"
-	IndFinal string    // "1"=consumidor final
-	IndPres  string    // "1"=presencial
+	Serie  string    // ex: "1"
+	NNF    string    // número da nota ex: "42"
+	DhEmi  time.Time // data/hora de emissão
+	NatOp  string    // "VENDA DE MERCADORIA"
+	TpAmb  string    // "1"=produção "2"=homologação
+	FinNFe string    // "1"=normal
+	// TpNFDebito/TpNFCredito (NT 2025.002 B25.1/B25.2): tipo da nota de débito
+	// (finNFe=6) ou de crédito (finNFe=5). Fora dessas finalidades ficam vazios.
+	TpNFDebito  string
+	TpNFCredito string
+	TpNF        string // "0"=entrada "1"=saída; vazio = "1"
+	IndFinal    string // "1"=consumidor final
+	IndPres     string // "1"=presencial
 
 	// Modo de emissão — padrão "1" (normal). Use "5" para FS-DA (contingência offline).
 	TpEmis string // "1"=normal "5"=FS-DA
@@ -527,28 +531,30 @@ func montarNFe(e EntradaNFe, chave ChaveAcesso) (NFe, error) {
 			Versao: VersaoNFe,
 			Id:     chave.ID(),
 			Ide: Ide{
-				CUF:      chave.CUF,
-				CNF:      chave.CNF,
-				NatOp:    e.NatOp,
-				Mod:      mod,
-				Serie:    semZerosEsquerda(chave.Serie),
-				NNF:      semZerosEsquerda(chave.NNF),
-				DhEmi:    e.DhEmi.Format("2006-01-02T15:04:05-07:00"),
-				TpNF:     tpNF,
-				IdDest:   idDest,
-				CMunFG:   e.Emitente.End.CodigoMun,
-				TpImp:    tpImp,
-				TpEmis:   tpEmis,
-				CDV:      chave.CDV,
-				TpAmb:    tpAmb,
-				FinNFe:   finNFe,
-				IndFinal: indFinal,
-				IndPres:  e.IndPres,
-				ProcEmi:  "0",
-				VerProc:  "nfe-go v0.1",
-				DhCont:   e.DhCont,
-				XJust:    e.XJust,
-				NFref:    nfref,
+				CUF:         chave.CUF,
+				CNF:         chave.CNF,
+				NatOp:       e.NatOp,
+				Mod:         mod,
+				Serie:       semZerosEsquerda(chave.Serie),
+				NNF:         semZerosEsquerda(chave.NNF),
+				DhEmi:       e.DhEmi.Format("2006-01-02T15:04:05-07:00"),
+				TpNF:        tpNF,
+				IdDest:      idDest,
+				CMunFG:      e.Emitente.End.CodigoMun,
+				TpImp:       tpImp,
+				TpEmis:      tpEmis,
+				CDV:         chave.CDV,
+				TpAmb:       tpAmb,
+				FinNFe:      finNFe,
+				TpNFDebito:  e.TpNFDebito,
+				TpNFCredito: e.TpNFCredito,
+				IndFinal:    indFinal,
+				IndPres:     e.IndPres,
+				ProcEmi:     "0",
+				VerProc:     "nfe-go v0.1",
+				DhCont:      e.DhCont,
+				XJust:       e.XJust,
+				NFref:       nfref,
 			},
 			Emit:   montarEmitente(e.Emitente),
 			Dest:   dest,
@@ -1782,6 +1788,9 @@ func validarEntrada(e EntradaNFe) error {
 	if e.Mod == ModeloNFCe && e.QRVersao != QRVersao3 && e.CSC == "" {
 		return fmt.Errorf("NFC-e (mod=65) com QR Code 2.00 exige CSC (Código de Segurança do Contribuinte) fornecido pela SEFAZ estadual; o QR Code 3.00 (QRVersao=\"3\") dispensa o CSC")
 	}
+	if err := validarTipoNotaCreditoDebito(e.FinNFe, e.TpNFDebito, e.TpNFCredito); err != nil {
+		return err
+	}
 	if (e.FinNFe == "2" || e.FinNFe == "4") && e.ChaveNFeRef == "" {
 		return fmt.Errorf("finNFe=%s exige ChaveNFeRef preenchida (44 dígitos da NF-e original)", e.FinNFe)
 	}
@@ -1893,4 +1902,49 @@ func ceanOuSemGTIN(ean string) string {
 		return "SEM GTIN"
 	}
 	return ean
+}
+
+// tiposNFDebito/tiposNFCredito: enumerações TTpNFDebito/TTpNFCredito do
+// PL_010i (leiaute 1.60).
+var (
+	tiposNFDebito  = map[string]bool{"01": true, "02": true, "03": true, "04": true, "05": true, "06": true, "07": true, "08": true, "09": true}
+	tiposNFCredito = map[string]bool{"01": true, "02": true, "03": true, "04": true, "05": true, "06": true}
+)
+
+// validarTipoNotaCreditoDebito aplica as regras de finalidade x tipo da NT
+// 2025.002 v1.60 antes da SEFAZ: B25.1-10/20 e B25.2-10/20 (tipo só com a
+// finalidade certa, e obrigatório nela) e B25.1-30 (rejeição 1289, em produção
+// desde 14/12/2026: nota de débito 03 "Débitos de notas fiscais não processadas
+// na apuração" e 08 "Desenquadramento do SN" estão bloqueadas).
+func validarTipoNotaCreditoDebito(finNFe, tpDeb, tpCred string) error {
+	switch finNFe {
+	case "6":
+		if tpDeb == "" {
+			return fmt.Errorf("nota de débito (finNFe=6) exige TpNFDebito")
+		}
+		if !tiposNFDebito[tpDeb] {
+			return fmt.Errorf("TpNFDebito %q inválido (01 a 09)", tpDeb)
+		}
+		if tpDeb == "03" || tpDeb == "08" {
+			return fmt.Errorf("nota de débito tipo %s bloqueada pela SEFAZ desde 14/12/2026 (NT 2025.002 v1.60, regra B25.1-30, rejeição 1289)", tpDeb)
+		}
+		if tpCred != "" {
+			return fmt.Errorf("TpNFCredito só vale para nota de crédito (finNFe=5)")
+		}
+	case "5":
+		if tpCred == "" {
+			return fmt.Errorf("nota de crédito (finNFe=5) exige TpNFCredito")
+		}
+		if !tiposNFCredito[tpCred] {
+			return fmt.Errorf("TpNFCredito %q inválido (01 a 06)", tpCred)
+		}
+		if tpDeb != "" {
+			return fmt.Errorf("TpNFDebito só vale para nota de débito (finNFe=6)")
+		}
+	default:
+		if tpDeb != "" || tpCred != "" {
+			return fmt.Errorf("TpNFDebito/TpNFCredito só valem com finNFe 6/5 (finNFe=%q)", finNFe)
+		}
+	}
+	return nil
 }

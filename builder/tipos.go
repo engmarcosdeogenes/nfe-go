@@ -90,7 +90,9 @@ type Ide struct {
 	TpEmis      string  `xml:"tpEmis"`                // 1=normal, 3=contingência SCAN, etc.
 	CDV         string  `xml:"cDV"`                   // dígito verificador da chave de acesso
 	TpAmb       string  `xml:"tpAmb"`                 // 1=produção, 2=homologação
-	FinNFe      string  `xml:"finNFe"`                // 1=normal, 2=complementar, 3=ajuste, 4=devolução
+	FinNFe      string  `xml:"finNFe"`                // 1=normal, 2=complementar, 3=ajuste, 4=devolução, 5=crédito, 6=débito
+	TpNFDebito  string  `xml:"tpNFDebito,omitempty"`  // B25.1, só com finNFe=6 (03 e 08 bloqueados desde 14/12/2026)
+	TpNFCredito string  `xml:"tpNFCredito,omitempty"` // B25.2, só com finNFe=5
 	IndFinal    string  `xml:"indFinal"`              // 0=não consumidor final, 1=consumidor final
 	IndPres     string  `xml:"indPres"`               // 1=presencial, 2=internet, 9=outros
 	IndIntermed string  `xml:"indIntermed,omitempty"` // 0=sem intermediador, 1=com

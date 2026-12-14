@@ -32,7 +32,10 @@ func validarXSD(t *testing.T, xmlBytes []byte) {
 func validarXSDEm(t *testing.T, xmlBytes []byte, dirXSD string) {
 	t.Helper()
 	py := ""
-	for _, cand := range []string{"python3", "python"} {
+	for _, cand := range []string{os.Getenv("NFE_PYTHON"), "python3", "python"} {
+		if cand == "" {
+			continue
+		}
 		if p, err := exec.LookPath(cand); err == nil && exec.Command(p, "-c", "import lxml").Run() == nil {
 			py = p
 			break
