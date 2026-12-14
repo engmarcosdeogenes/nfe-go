@@ -27,11 +27,26 @@ func renderizar(d *DadosDANFE, cancelada bool, epec *InfoEPEC, logo *Logo) ([]by
 func renderizarComMarca(d *DadosDANFE, cancelada bool, epec *InfoEPEC, logo *Logo, marca string, tamanhoMarca float64) ([]byte, error) {
 	pdf := novoDoc(fpdf.New("P", "mm", "A4", ""))
 	pdf.SetMargins(margem, margem, margem)
-	pdf.SetAutoPageBreak(true, margem)
+	// Toda posição do leiaute é calculada aqui (limites do quadro de itens,
+	// folhas adicionais com cabeçalho do §3.5). A quebra automática do fpdf só
+	// criaria folha sem cabeçalho no meio de um texto longo.
+	pdf.SetAutoPageBreak(false, 0)
 	// §3.10.2 — o número de ordem e o total de folhas têm que sair na parte
 	// superior de todas as folhas, inclusive quando só existe uma. {nb} é o
 	// alias que o fpdf troca pelo total real no fim da geração.
 	pdf.AliasNbPages("")
+	// Rodapé e tarjas ("CANCELADA", prévia) em TODA folha: antes eram
+	// desenhados uma vez no fim e só a última folha saía marcada — a 1ª folha
+	// de um DANFE cancelado de 2 folhas parecia válida.
+	pdf.SetFooterFunc(func() {
+		renderRodape(pdf, alturaPage-margem-altRodape)
+		if cancelada {
+			renderMarcaCancelada(pdf)
+		}
+		if marca != "" {
+			renderMarcaDiagonal(pdf, marca, tamanhoMarca)
+		}
+	})
 	pdf.AddPage()
 
 	// §3.3.1 — o canhoto só existe na primeira folha.
@@ -55,25 +70,25 @@ func renderizarComMarca(d *DadosDANFE, cancelada bool, epec *InfoEPEC, logo *Log
 	}
 	y = renderTransporte(pdf, d, y)
 
+	// §3.5: folha adicional só leva cabeçalho, itens e a continuação das
+	// informações complementares. Pagamento e dados adicionais são da 1ª
+	// folha e fecham a base dela assim que o quadro de itens da 1ª acaba —
+	// antes eles iam para a última folha e a 1ª ficava com o espaço reservado
+	// para eles em branco.
+	cplPrimeira, cplResto := dividirInfCpl(pdf, d)
+	fecharPrimeira := func(y float64) {
+		y = renderPagamento(pdf, d, y)
+		y = renderDadosAdicionais(pdf, d, y, cplPrimeira)
+		if epec != nil {
+			renderContingenciaEPEC(pdf, epec, y)
+		}
+	}
+
 	// O quadro "Cálculo do ISSQN" fica suprimido: a lib não emite serviço com
 	// ISSQN (não existe a tag correspondente no builder nem no parser), e o
 	// §3.3.3 permite suprimi-lo nesse caso desde que a altura liberada vá para
 	// o quadro "Dados dos Produtos/Serviços" — que é o que limiteItens faz.
-	y = renderItens(pdf, d, y, logo, limiteItens(d, epec))
-
-	y = renderPagamento(pdf, d, y)
-	y = renderDadosAdicionais(pdf, d, y)
-	if epec != nil {
-		y = renderContingenciaEPEC(pdf, epec, y)
-	}
-	renderRodape(pdf, y)
-
-	if cancelada {
-		renderMarcaCancelada(pdf)
-	}
-	if marca != "" {
-		renderMarcaDiagonal(pdf, marca, tamanhoMarca)
-	}
+	renderItens(pdf, d, y, logo, limiteItens(d, epec), fecharPrimeira, cplResto)
 
 	if pdf.Err() {
 		return nil, fmt.Errorf("danfe: fpdf: %s", pdf.Error())
@@ -93,10 +108,9 @@ func renderizarComMarca(d *DadosDANFE, cancelada bool, epec *InfoEPEC, logo *Log
 // maior por limitação de impressora): a altura liberada vai para os produtos,
 // nunca vira espaço morto.
 //
-// Vale para toda página, não só a última. Reservar o espaço em todas custa
-// algumas linhas de item e evita ter que saber de antemão qual é a última.
+// Vale só para a 1ª folha, que é onde ficam pagamento e dados adicionais
+// (§3.5); nas folhas adicionais o quadro vai até o rodapé (limiteDemais).
 func limiteItens(d *DadosDANFE, epec *InfoEPEC) float64 {
-	const altRodape = 4.0
 	restante := altRodape + altTitulo + altDadosAdic
 	if len(d.Pagamentos) > 0 {
 		restante += altTitulo + altCampo*float64(len(d.Pagamentos))
@@ -106,6 +120,12 @@ func limiteItens(d *DadosDANFE, epec *InfoEPEC) float64 {
 	}
 	return alturaPage - margem - restante
 }
+
+// altRodape é a faixa do "Impresso em" na base de toda folha.
+const altRodape = 4.0
+
+// limiteDemais é o y máximo do quadro de itens nas folhas adicionais.
+const limiteDemais = alturaPage - margem - altRodape
 
 // ── Helpers de desenho ────────────────────────────────────────────────────────
 
@@ -516,10 +536,17 @@ func renderDuplicatas(pdf *Doc, d *DadosDANFE, y float64) float64 {
 	}
 	y = tituloBloco(pdf, y, "FATURA / DUPLICATAS")
 
-	setarBorda(pdf)
-	pdf.Rect(margem, y, larguraUtil, altFatura, "D")
-
+	// §3.3.2 permite reduzir o quadro, desde que traga todos os dados: até
+	// cinco duplicatas cabem numa linha só, e a meia altura liberada vai para
+	// o quadro de itens (limiteItens mede a partir do fim da folha).
 	const porLinha = 5
+	alt := altFatura
+	if len(d.Duplicatas) <= porLinha {
+		alt = altFatura / 2
+	}
+	setarBorda(pdf)
+	pdf.Rect(margem, y, larguraUtil, alt, "D")
+
 	wCel := larguraUtil / porLinha
 	pdf.SetTextColor(0, 0, 0)
 	for i, dup := range d.Duplicatas {
@@ -534,7 +561,7 @@ func renderDuplicatas(pdf *Doc, d *DadosDANFE, y float64) float64 {
 		pdf.CellFormat(wCel-2, 4.4, texto, "", 0, "L", false, 0, "")
 	}
 
-	return y + altFatura
+	return y + alt
 }
 
 // ── Cálculo do imposto ───────────────────────────────────────────────────────
@@ -660,6 +687,14 @@ func renderTransporte(pdf *Doc, d *DadosDANFE, y float64) float64 {
 		{"CNPJ / CPF", d.TranspCNPJ},
 	})
 
+	// NT 2026.010 (campos facultativos): no leiaute novo a exibição
+	// detalhada do transportador/volumes fica condicionada a haver o que
+	// mostrar. Sem transportadora nem volume fica só a linha da modalidade do
+	// frete, e a altura vai para os itens.
+	if d.LeiauteRTC && semDadosTransporte(d) {
+		return y
+	}
+
 	y = linhaCampos(pdf, y, larguraTranspL2, [][2]string{
 		{"ENDEREÇO", d.TranspEnd},
 		{"MUNICÍPIO", d.TranspMun},
@@ -684,15 +719,20 @@ func renderTransporte(pdf *Doc, d *DadosDANFE, y float64) float64 {
 	})
 }
 
+func semDadosTransporte(d *DadosDANFE) bool {
+	return len(d.Volumes) == 0 && d.TranspNome == "" && d.TranspCNPJ == "" && d.TranspIE == "" &&
+		d.TranspEnd == "" && d.TranspMun == "" && d.TranspUF == "" && d.TranspPlaca == "" &&
+		d.TranspPlacaUF == "" && d.TranspANTT == ""
+}
+
 // ── Dados dos produtos / serviços ────────────────────────────────────────────
 
-func renderItens(pdf *Doc, d *DadosDANFE, y float64, logo *Logo, limite float64) float64 {
+func renderItens(pdf *Doc, d *DadosDANFE, y float64, logo *Logo, limite float64, fecharPrimeira func(y float64), cplResto [][]byte) {
 	cols := colunasItens
 	const idxDescricao = 1
 	if d.LeiauteRTC {
 		cols = colunasItensRTC
 	}
-
 	// Cabeçalho das colunas. §3.7.2: descritivo em caixa alta, mínimo 5pt.
 	// Vira closure porque cada folha adicional redesenha o mesmo cabeçalho.
 	// Os rótulos quebram em duas linhas em vez de serem cortados: as colunas
@@ -719,11 +759,37 @@ func renderItens(pdf *Doc, d *DadosDANFE, y float64, logo *Logo, limite float64)
 		return y + alt
 	}
 
+	// O quadro vai até o limite da folha mesmo depois do último item:
+	// §3.3.2, §3.3.3 e §3.10.3 dizem que a altura liberada por outros quadros
+	// é somada aqui, e o leiaute do anexo mostra o quadro fechado, com as
+	// verticais das colunas descendo até a base. Vale para TODA folha — antes
+	// só a última era fechada e a 1ª terminava solta no último item.
+	fecharQuadro := func(y, lim float64) {
+		if y >= lim {
+			return
+		}
+		setarBorda(pdf)
+		pdf.Rect(margem, y, larguraUtil, lim-y, "D")
+		x := margem
+		for _, c := range cols[:len(cols)-1] {
+			x += c.w
+			pdf.Line(x, y, x, lim)
+		}
+	}
+
 	// §3.5 — toda folha adicional repete, na mesma disposição e tamanho da
 	// primeira, os dados do emitente, a descrição "DANFE", número/série/folha,
 	// os códigos de barras, natureza da operação, chave de acesso e o
 	// IE/IEST/CNPJ do emitente. Só depois disso o quadro de itens continua.
-	novaFolha := func() float64 {
+	primeira := true
+	lim := limite
+	virarFolha := func(y float64, comColunas bool) float64 {
+		fecharQuadro(y, lim)
+		if primeira {
+			fecharPrimeira(limite)
+			primeira = false
+		}
+		lim = limiteDemais
 		pdf.AddPage()
 		// A folha adicional não tem canhoto (§3.3.1), então o cabeçalho sobe
 		// pro topo da área útil em vez de ficar na âncora da primeira folha --
@@ -731,6 +797,9 @@ func renderItens(pdf *Doc, d *DadosDANFE, y float64, logo *Logo, limite float64)
 		// o §3.5 permite usar pros itens que não couberam.
 		yy := renderCabecalho(pdf, d, margem, logo)
 		yy = renderNatureza(pdf, d, yy)
+		if !comColunas {
+			return yy
+		}
 		yy = tituloBloco(pdf, yy, "DADOS DOS PRODUTOS / SERVIÇOS")
 		return cabecalhoColunas(yy)
 	}
@@ -775,8 +844,8 @@ func renderItens(pdf *Doc, d *DadosDANFE, y float64, logo *Logo, limite float64)
 			altLinha = float64(len(linhasDesc)) * 3.2
 		}
 
-		if y+altLinha > limite {
-			y = novaFolha()
+		if y+altLinha > lim {
+			y = virarFolha(y, true)
 		}
 
 		x := margem
@@ -808,23 +877,27 @@ func renderItens(pdf *Doc, d *DadosDANFE, y float64, logo *Logo, limite float64)
 		y += altLinha
 	}
 
-	// O quadro vai até o limite mesmo depois do último item: §3.3.2, §3.3.3 e
-	// §3.10.3 dizem que a altura liberada por outros quadros é somada aqui, e
-	// o leiaute do anexo mostra o quadro fechado, com as verticais das colunas
-	// descendo até a base. Sem isso a folha terminava no último item e sobrava
-	// um terço de A4 em branco.
-	if y < limite {
-		setarBorda(pdf)
-		pdf.Rect(margem, y, larguraUtil, limite-y, "D")
-		x := margem
-		for _, c := range cols[:len(cols)-1] {
-			x += c.w
-			pdf.Line(x, y, x, limite)
+	// Anexo II §2.1.8 (\"Informações Complementares\"): o que não coube no
+	// campo da 1ª folha continua no quadro de produtos ou na folha seguinte;
+	// §3.5 permite isso nas folhas adicionais.
+	if len(cplResto) > 0 {
+		alt := altTitulo + float64(len(cplResto))*altLinhaCpl + 1.2
+		if y+alt > lim {
+			y = virarFolha(y, false)
+		} else {
+			fecharQuadro(y, lim-alt)
+			y = lim - alt
 		}
-		y = limite
+		y = tituloBloco(pdf, y, "INFORMAÇÕES COMPLEMENTARES (CONTINUAÇÃO)")
+		setarBorda(pdf)
+		pdf.Rect(margem, y, larguraUtil, float64(len(cplResto))*altLinhaCpl+1.2, "D")
+		desenharLinhasCpl(pdf, margem+1, y+0.6, larguraUtil-2, cplResto)
+	} else {
+		fecharQuadro(y, lim)
 	}
-
-	return y
+	if primeira {
+		fecharPrimeira(limite)
+	}
 }
 
 // altLinhaItemRTC é a entrelinha das células do item no leiaute RTC: 6pt
@@ -922,7 +995,7 @@ func renderPagamento(pdf *Doc, d *DadosDANFE, y float64) float64 {
 // renderDadosAdicionais desenha "Informações Complementares" (12,95cm) e
 // "Reservado ao Fisco" (7,62cm), ambos com 3,07cm de altura, conforme o
 // item 3.8.1. §3.1.9: o contribuinte não preenche o quadro do fisco.
-func renderDadosAdicionais(pdf *Doc, d *DadosDANFE, y float64) float64 {
+func renderDadosAdicionais(pdf *Doc, d *DadosDANFE, y float64, linhasCpl [][]byte) float64 {
 	y = tituloBloco(pdf, y, "DADOS ADICIONAIS")
 
 	wCpl, wFisco := larguraAdic[0], larguraAdic[1]
@@ -939,17 +1012,48 @@ func renderDadosAdicionais(pdf *Doc, d *DadosDANFE, y float64) float64 {
 	pdf.CellFormat(wFisco-2, 2.8, "RESERVADO AO FISCO", "", 0, "L", false, 0, "")
 
 	pdf.SetTextColor(0, 0, 0)
-	pdf.SetFont("Times", "", fonteInfCpl)
-	if texto := informacoesComplementares(d); texto != "" {
-		pdf.SetXY(margem+1, y+3.6)
-		pdf.MultiCell(wCpl-2, 2.8, texto, "", "L", false)
-	}
+	desenharLinhasCpl(pdf, margem+1, y+3.6, wCpl-2, linhasCpl)
 	if d.InfAdFisco != "" {
+		pdf.SetFont("Times", "", fonteInfCpl)
 		pdf.SetXY(margem+wCpl+1, y+3.6)
-		pdf.MultiCell(wFisco-2, 2.8, d.InfAdFisco, "", "L", false)
+		pdf.MultiCell(wFisco-2, altLinhaCpl, d.InfAdFisco, "", "L", false)
 	}
 
 	return y + altDadosAdic
+}
+
+// altLinhaCpl é a entrelinha das informações complementares (6pt, §3.7.8).
+const altLinhaCpl = 2.8
+
+// dividirInfCpl quebra as informações complementares na largura do campo e
+// separa o que cabe no quadro da 1ª folha do que continua depois (Anexo II
+// §2.1.8 / §3.5). As linhas já saem em cp1252 (SplitLines trabalha nos bytes
+// traduzidos) e são desenhadas sem nova tradução.
+func dividirInfCpl(pdf *Doc, d *DadosDANFE) (primeira, resto [][]byte) {
+	texto := informacoesComplementares(d)
+	if texto == "" {
+		return nil, nil
+	}
+	pdf.SetFont("Times", "", fonteInfCpl)
+	linhas := pdf.SplitLines([]byte(pdf.tr(texto)), larguraAdic[0]-2)
+	util := altDadosAdic - 3.6 - 0.4
+	cabe := int(util / altLinhaCpl)
+	if len(linhas) <= cabe {
+		return linhas, nil
+	}
+	primeira = append(primeira, linhas[:cabe-1]...)
+	primeira = append(primeira, []byte(pdf.tr("(continua em INFORMAÇÕES COMPLEMENTARES - CONTINUAÇÃO)")))
+	return primeira, linhas[cabe-1:]
+}
+
+func desenharLinhasCpl(pdf *Doc, x, y, w float64, linhas [][]byte) {
+	pdf.SetFont("Times", "", fonteInfCpl)
+	pdf.SetTextColor(0, 0, 0)
+	for _, l := range linhas {
+		pdf.SetXY(x, y)
+		pdf.Fpdf.CellFormat(w, altLinhaCpl, string(l), "", 0, "L", false, 0, "")
+		y += altLinhaCpl
+	}
 }
 
 // informacoesComplementares monta o conteúdo do campo. Além do infCpl da
