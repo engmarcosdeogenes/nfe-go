@@ -45,7 +45,6 @@ func chamadasSOAP(t *testing.T, cuf string) map[string]string {
 		{"nfeRecepcaoEvento/cce", func(cl *sefaz.Cliente) {
 			_, _ = cl.CartaCorrecao(ctx, c, chave, "correcao de teste com texto suficiente", "", 1)
 		}},
-		{"nfeRecepcaoEvento/manifestacao", func(cl *sefaz.Cliente) { _, _ = cl.Manifestar(ctx, "11222333000181", chave, "ciencia", "", c) }},
 		{"nfeRecepcaoEvento/substituicao", func(cl *sefaz.Cliente) {
 			nfce := chave[:20] + "65" + chave[22:]
 			_, _ = cl.CancelarPorSubstituicao(ctx, nfce, "123456789012345", just, nfce[:43]+"8", c)
@@ -116,5 +115,47 @@ func TestCorpoSOAP_PE_StatusComoAprovadoNaSEFAZ(t *testing.T) {
 		`<tpAmb>1</tpAmb><cUF>26</cUF><xServ>STATUS</xServ></consStatServ></nfeDadosMsg></soap12:Body>`
 	if len(g.corpos) != 1 || !strings.Contains(g.corpos[0], esperado) {
 		t.Fatalf("body do status de PE:\n%v", g.corpos)
+	}
+}
+
+// Manifestação do destinatário (cOrgao 91) vai ao Ambiente Nacional em
+// qualquer UF, com o envelope do AN (nfeDadosMsg direto, action
+// nfeRecepcaoEventoNF). Mandada à SEFAZ-GO o lote era rejeitado e nenhuma
+// manifestação ficava registrada (15/12/2026).
+func TestManifestar_VaiAoAmbienteNacional(t *testing.T) {
+	c := certTeste(t)
+	ambs := []struct {
+		a   sefaz.Ambiente
+		url string
+	}{
+		{sefaz.Producao, "https://www.nfe.fazenda.gov.br/NFeRecepcaoEvento4/NFeRecepcaoEvento4.asmx"},
+		{sefaz.Homologacao, "https://hom1.nfe.fazenda.gov.br/NFeRecepcaoEvento4/NFeRecepcaoEvento4.asmx"},
+	}
+	for _, cuf := range []string{"52", "26", "35"} {
+		for _, amb := range ambs {
+			f := &sefazRTCFalsa{}
+			cl := sefaz.NovoClienteTransporte(cuf, amb.a, f)
+			chave := cuf + "261167145427000159550010000000011325235927"
+			ret, err := cl.Manifestar(context.Background(), "11222333000181", chave, "nao_realizada", "Mercadoria divergente do pedido, devolvida", c)
+			if err != nil {
+				t.Fatalf("cUF %s: %v", cuf, err)
+			}
+			if f.url != amb.url {
+				t.Errorf("cUF %s: manifestação foi para %s, queria %s", cuf, f.url, amb.url)
+			}
+			if !strings.Contains(f.action, `action="http://www.portalfiscal.inf.br/nfe/wsdl/NFeRecepcaoEvento4/nfeRecepcaoEventoNF"`) {
+				t.Errorf("cUF %s: SOAPAction %q, queria nfeRecepcaoEventoNF", cuf, f.action)
+			}
+			contem(t, f.enviado,
+				`<soap12:Body><nfeDadosMsg xmlns="http://www.portalfiscal.inf.br/nfe/wsdl/NFeRecepcaoEvento4"><envEvento versao="1.00" xmlns="http://www.portalfiscal.inf.br/nfe">`,
+				`<cOrgao>91</cOrgao>`, `<tpEvento>210240</tpEvento>`, `<xJust>Mercadoria divergente do pedido, devolvida</xJust>`,
+				`</envEvento></nfeDadosMsg></soap12:Body>`)
+			if strings.Contains(f.enviado, "<nfeRecepcaoEvento ") {
+				t.Errorf("cUF %s: o AN não aceita o elemento da operação em volta do nfeDadosMsg", cuf)
+			}
+			if ret.CStat != "128" || ret.CStatEvento != "135" || ret.NProt != "891260000000999" {
+				t.Errorf("cUF %s: retorno %+v", cuf, ret)
+			}
+		}
 	}
 }

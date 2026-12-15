@@ -426,15 +426,23 @@ func (cl *Cliente) Manifestar(ctx context.Context, cnpj, chave, tipo, justificat
 		return nil, fmt.Errorf("sefaz: assinar evento manifestação: %w", err)
 	}
 
-	soapBody := cl.corpoSOAP("http://www.portalfiscal.inf.br/nfe/wsdl/NFeRecepcaoEvento4", "nfeRecepcaoEvento", fmt.Sprintf(
-		`<envEvento versao="1.00" xmlns="http://www.portalfiscal.inf.br/nfe">`+
+	// Manifestação do destinatário (cOrgao 91) é registrada no Ambiente
+	// Nacional, não no autorizador da UF: mandada ao webservice de eventos
+	// da SEFAZ-GO o lote voltava rejeitado e nenhuma manifestação era gravada
+	// (cStat só no lote, sem retEvento). Mesmo envelope do EPEC/eventos RTC
+	// do AN: nfeDadosMsg direto no Body (o WSDL do AN não é empacotado) e
+	// SOAPAction nfeRecepcaoEventoNF.
+	soapBody := fmt.Sprintf(
+		`<nfeDadosMsg xmlns="http://www.portalfiscal.inf.br/nfe/wsdl/NFeRecepcaoEvento4">`+
+			`<envEvento versao="1.00" xmlns="http://www.portalfiscal.inf.br/nfe">`+
 			`<idLote>%d</idLote>`+
 			`%s`+
-			`</envEvento>`,
+			`</envEvento>`+
+			`</nfeDadosMsg>`,
 		time.Now().UnixMilli(), string(eventoAssinado),
-	))
+	)
 
-	respBody, err := cl.chamar(ctx, ServicoRecepcaoEvento, soapBody)
+	respBody, err := cl.chamar(ctx, ServicoRecepcaoEventoAN, soapBody)
 	if err != nil {
 		return nil, err
 	}
