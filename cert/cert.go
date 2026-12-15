@@ -29,6 +29,12 @@ var icpBrasilRootPEM []byte
 // scripts anteriores rodavam numa máquina Windows, que já confia nessa
 // cadeia via Windows Update).
 //
+// Também leva a "ISRG Root YR" cruzada pela ISRG Root X1 (Let's Encrypt
+// geração Y): o Ambiente Nacional (www.nfe.fazenda.gov.br, recepção de
+// eventos da manifestação do destinatário) manda só folha + YR2, e a Root YR
+// ainda não está nos pools de sistema — sem ela o handshake falha com
+// "certificate signed by unknown authority" (achado em 15/12/2026).
+//
 // ponytail: só cobre a cadeia da SOLUTI (confirmada em GO). Outro UF/serviço
 // com AC emissora diferente pode precisar de outra intermediária — nesse
 // caso, appendar mais um bloco PEM neste mesmo arquivo.
