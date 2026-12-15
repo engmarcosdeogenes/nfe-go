@@ -131,3 +131,17 @@ func TestCancelar_TextoSujo_XSD(t *testing.T) {
 		t.Errorf("xJust inesperado: %s", env)
 	}
 }
+
+// Os 4 eventos da manifestação do destinatário (com a justificativa real que deu 493 em
+// 15/12/2026) conferem com o XSD oficial envConfRecebto_v1.00 (NT 2012/002).
+func TestManifestar_XSD(t *testing.T) {
+	for _, tipo := range []string{"ciencia", "confirmacao", "desconhecimento", "nao_realizada"} {
+		falsa := &sefazRTCFalsa{}
+		cl := sefaz.NovoClienteTransporte("52", sefaz.Producao, falsa)
+		if _, err := cl.Manifestar(context.Background(), "11222333000181", chaveNFe, tipo,
+			"Mercadoria entregue divergente do pedido (chicote errado), devolvida ao fornecedor para substituicao.", certTeste(t)); err != nil {
+			t.Fatalf("%s: %v", tipo, err)
+		}
+		validarEnvEvento(t, falsa.enviado, filepath.Join("manif", "envConfRecebto_v1.00.xsd"))
+	}
+}

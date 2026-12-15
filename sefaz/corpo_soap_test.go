@@ -159,3 +159,19 @@ func TestManifestar_VaiAoAmbienteNacional(t *testing.T) {
 		}
 	}
 }
+
+// 493 em produção (15/12/2026): descEvento com acento não passa no XSD do AN.
+func TestManifestar_DescEventoSemAcentoComoNoXSD(t *testing.T) {
+	c := certTeste(t)
+	for tipo, desc := range map[string]string{
+		"ciencia": "Ciencia da Operacao", "confirmacao": "Confirmacao da Operacao",
+		"desconhecimento": "Desconhecimento da Operacao", "nao_realizada": "Operacao nao Realizada",
+	} {
+		f := &sefazRTCFalsa{}
+		cl := sefaz.NovoClienteTransporte("52", sefaz.Producao, f)
+		if _, err := cl.Manifestar(context.Background(), "11222333000181", "52261167145427000159550010000000011325235927", tipo, "Mercadoria divergente do pedido, devolvida", c); err != nil {
+			t.Fatalf("%s: %v", tipo, err)
+		}
+		contem(t, f.enviado, "<descEvento>"+desc+"</descEvento>")
+	}
+}

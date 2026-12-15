@@ -374,10 +374,12 @@ var tiposManifestacao = map[string]struct {
 	Desc      string
 	ExigeJust bool
 }{
-	"ciencia":         {"210210", "Ciência da Operação", false},
-	"confirmacao":     {"210200", "Confirmação da Operação", false},
-	"desconhecimento": {"210220", "Desconhecimento da Operação", false},
-	"nao_realizada":   {"210240", "Operação não Realizada", true},
+	// descEvento SEM acento: o XSD do AN (confRecebto/e2102xx, NT 2012/002) só aceita
+	// essas grafias; com acento a SEFAZ devolve 493 "Evento não atende o Schema XML especifico".
+	"ciencia":         {"210210", "Ciencia da Operacao", false},
+	"confirmacao":     {"210200", "Confirmacao da Operacao", false},
+	"desconhecimento": {"210220", "Desconhecimento da Operacao", false},
+	"nao_realizada":   {"210240", "Operacao nao Realizada", true},
 }
 
 // Manifestar registra uma manifestação do destinatário para uma NF-e recebida.
