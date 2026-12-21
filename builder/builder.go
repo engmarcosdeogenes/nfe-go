@@ -77,6 +77,9 @@ type EntradaNFe struct {
 	CSC             string // Código de Segurança do Contribuinte
 	CSCId           string // identificador do CSC com zeros à esquerda (ex: "000001")
 	UrlConsultaNFCe string // URL base da SEFAZ estadual (ex: "https://www.sefaz.go.gov.br/...")
+	// UrlChaveNFCe vai na tag <urlChave> (consulta por chave). Algumas UFs (ex.: GO)
+	// exigem URL diferente da do QR Code (cStat 878). Vazio = usa UrlConsultaNFCe.
+	UrlChaveNFCe string
 	// QRVersao escolhe o leiaute do QR Code: "2" (padrão, exige CSC/CSCId) ou
 	// "3" (sem CSC; contingência offline assinada pelo certificado).
 	QRVersao string
@@ -696,7 +699,16 @@ func montarQRCode(e EntradaNFe, chave ChaveAcesso, tpAmb string) *InfNFeSupl {
 	// urlChave é só a URL base da consulta por chave (o schema limita a 85
 	// chars — a URL de GO + "?chNFe=" + 44 dígitos estoura). O consumidor
 	// digita a chave nesse site; quem já tem o QR não usa esse campo.
-	return &InfNFeSupl{QrCode: qrCode, UrlChave: e.UrlConsultaNFCe}
+	return &InfNFeSupl{QrCode: qrCode, UrlChave: e.urlChave()}
+}
+
+// urlChave devolve a URL da tag <urlChave>: UrlChaveNFCe se preenchida, senão
+// UrlConsultaNFCe (comportamento anterior à v1.19.6).
+func (e EntradaNFe) urlChave() string {
+	if e.UrlChaveNFCe != "" {
+		return e.UrlChaveNFCe
+	}
+	return e.UrlConsultaNFCe
 }
 
 // MontarQRCodeContingenciaNFCe monta o infNFeSupl da NFC-e em contingência
@@ -713,7 +725,7 @@ func MontarQRCodeContingenciaNFCe(e EntradaNFe, chave ChaveAcesso, vNF, digestVa
 		tpAmb = "2"
 	}
 	qrCode := QRCodeOfflineV2(e.UrlConsultaNFCe, chave.String(), tpAmb, e.DhEmi.Format("02"), vNF, digestValueB64, e.CSCId, e.CSC)
-	return &InfNFeSupl{QrCode: qrCode, UrlChave: e.UrlConsultaNFCe}, nil
+	return &InfNFeSupl{QrCode: qrCode, UrlChave: e.urlChave()}, nil
 }
 
 // MontarQRCodeContingenciaNFCeV3 é a versão 3.00 da contingência offline:
@@ -728,7 +740,7 @@ func MontarQRCodeContingenciaNFCeV3(e EntradaNFe, chave ChaveAcesso, vNF string,
 	if err != nil {
 		return nil, err
 	}
-	return &InfNFeSupl{QrCode: qrCode, UrlChave: e.UrlConsultaNFCe}, nil
+	return &InfNFeSupl{QrCode: qrCode, UrlChave: e.urlChave()}, nil
 }
 
 // XMLFragment serializa o infNFeSupl com o nome de tag do schema (minúsculo).

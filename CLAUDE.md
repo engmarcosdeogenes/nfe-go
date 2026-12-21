@@ -48,6 +48,9 @@ danfe.Gerar(xmlAutorizado)               → pdf
   desconto, ICMS, PIS, COFINS e DIFAL do item; os valores saem em inteiro
   com HALF_EVEN, como na Calculadora RTC (`builder/ibscbs_base_test.go`).
   Não voltar a usar float/`math.Round` nesse cálculo.
+- `EntradaNFe.UrlChaveNFCe` (v1.19.6) é a URL da tag `<urlChave>`, separada da
+  `UrlConsultaNFCe` (URL do QR Code): GO rejeita cStat 878 se forem iguais.
+  Vazio = usa `UrlConsultaNFCe` (compatível). Teste: `builder/urlchave_test.go`.
 
 ## Escopo: mercadoria, não serviço
 
