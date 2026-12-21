@@ -215,6 +215,13 @@ type EntradaPISCofins struct {
 	CST        string
 	AliqPIS    float64
 	AliqCOFINS float64
+	// Omitir emite o item sem os grupos PIS e COFINS (opcionais para dhEmi >=
+	// 2027, NT 2025.002). vPIS/vCOFINS do item valem 0: o ICMSTot recebe 0.00
+	// e nada é subtraído da vBC de IBS/CBS. A lib não decide por data.
+	Omitir bool
+	// ZerarBC, em PISOutr/COFINSOutr (ex.: CST 74), emite vBC=0.00,
+	// pPIS/pCOFINS=0.00 e vPIS/vCOFINS=0.00 mesmo com valor no item.
+	ZerarBC bool
 }
 
 // EntradaIBSCBS informa a tributação IBS/CBS do item (NT 2025.002-RTC).
@@ -1025,7 +1032,10 @@ var cstPISValido = func() map[string]bool {
 // não-tributação (sem base nem valor); o resto vai em "outras operações",
 // onde vBC e alíquota são obrigatórios pelo schema — zerados quando não há
 // tributo, que é o caso do Simples com CST 49.
-func montarPISCOFINS(p EntradaPISCofins, vProd float64, defaultCST string) (PIS, COFINS, float64, float64, error) {
+func montarPISCOFINS(p EntradaPISCofins, vProd float64, defaultCST string) (*PIS, *COFINS, float64, float64, error) {
+	if p.Omitir {
+		return nil, nil, 0, 0, nil
+	}
 	cst, aliqPIS, aliqCOFINS := p.CST, p.AliqPIS, p.AliqCOFINS
 	if cst == "" {
 		cst = defaultCST
@@ -1038,31 +1048,34 @@ func montarPISCOFINS(p EntradaPISCofins, vProd float64, defaultCST string) (PIS,
 		cst = "0" + cst
 	}
 	if !cstPISValido[cst] {
-		return PIS{}, COFINS{}, 0, 0, fmt.Errorf("CST de PIS/COFINS inválido (%q): use um código de 2 dígitos da tabela (ex.: 01 tributado, 07 isento, 49 Simples Nacional)", p.CST)
+		return nil, nil, 0, 0, fmt.Errorf("CST de PIS/COFINS inválido (%q): use um código de 2 dígitos da tabela (ex.: 01 tributado, 07 isento, 49 Simples Nacional)", p.CST)
 	}
 
 	switch cst {
 	case "01", "02":
 		vPIS := vProd * aliqPIS / 100
 		vCOFINS := vProd * aliqCOFINS / 100
-		return PIS{PISAliq: &PISAliq{CST: cst, VBC: fmtVal(vProd), PPIS: fmtVal(aliqPIS), VPIS: fmtVal(vPIS)}},
-			COFINS{COFINSAliq: &COFINSAliq{CST: cst, VBC: fmtVal(vProd), PCOFINS: fmtVal(aliqCOFINS), VCOFINS: fmtVal(vCOFINS)}},
+		return &PIS{PISAliq: &PISAliq{CST: cst, VBC: fmtVal(vProd), PPIS: fmtVal(aliqPIS), VPIS: fmtVal(vPIS)}},
+			&COFINS{COFINSAliq: &COFINSAliq{CST: cst, VBC: fmtVal(vProd), PCOFINS: fmtVal(aliqCOFINS), VCOFINS: fmtVal(vCOFINS)}},
 			vPIS, vCOFINS, nil
 	default:
 		if cstPISNaoTributado[cst] {
-			return PIS{PISNt: &PISNt{CST: cst}}, COFINS{COFINSNt: &COFINSNt{CST: cst}}, 0, 0, nil
+			return &PIS{PISNt: &PISNt{CST: cst}}, &COFINS{COFINSNt: &COFINSNt{CST: cst}}, 0, 0, nil
 		}
 		// Outras operações (49, 50-56, 60-67, 70-75, 98, 99...): o grupo exige
 		// vBC e alíquota. Sem alíquota informada sai tudo zero, que é como o
 		// Simples Nacional declara PIS/COFINS na NFC-e.
 		vBC := vProd
+		if p.ZerarBC {
+			aliqPIS, aliqCOFINS = 0, 0
+		}
 		if aliqPIS == 0 && aliqCOFINS == 0 {
 			vBC = 0
 		}
 		vPIS := vBC * aliqPIS / 100
 		vCOFINS := vBC * aliqCOFINS / 100
-		return PIS{PISOutr: &PISOutr{CST: cst, VBC: fmtVal(vBC), PPIS: fmtVal(aliqPIS), VPIS: fmtVal(vPIS)}},
-			COFINS{COFINSOutr: &COFINSOutr{CST: cst, VBC: fmtVal(vBC), PCOFINS: fmtVal(aliqCOFINS), VCOFINS: fmtVal(vCOFINS)}},
+		return &PIS{PISOutr: &PISOutr{CST: cst, VBC: fmtVal(vBC), PPIS: fmtVal(aliqPIS), VPIS: fmtVal(vPIS)}},
+			&COFINS{COFINSOutr: &COFINSOutr{CST: cst, VBC: fmtVal(vBC), PCOFINS: fmtVal(aliqCOFINS), VCOFINS: fmtVal(vCOFINS)}},
 			vPIS, vCOFINS, nil
 	}
 }

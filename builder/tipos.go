@@ -209,8 +209,8 @@ type Imposto struct {
 	VTotTrib   string      `xml:"vTotTrib,omitempty"`
 	ICMS       *ICMS       `xml:"ICMS,omitempty"`
 	IPI        *IPI        `xml:"IPI,omitempty"`
-	PIS        PIS         `xml:"PIS"`
-	COFINS     COFINS      `xml:"COFINS"`
+	PIS        *PIS        `xml:"PIS,omitempty"`
+	COFINS     *COFINS     `xml:"COFINS,omitempty"`
 	ICMSUFDest *ICMSUFDest `xml:"ICMSUFDest,omitempty"`
 	IBSCBS     *IBSCBS     `xml:"IBSCBS,omitempty"`
 }
