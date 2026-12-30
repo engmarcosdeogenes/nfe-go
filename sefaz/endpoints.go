@@ -72,14 +72,17 @@ type endpoints struct {
 	homol string
 }
 
-// svrs = Sefaz Virtual RS (servidor substituto para vários estados)
+// svrs = Sefaz Virtual RS (servidor substituto para vários estados), só NF-e
+// (modelo 55). Fonte: https://dfe-portal.svrs.rs.gov.br/Nfe/Servicos, conferida
+// em 30/12/2026. A NFC-e (65) tem hosts próprios (nfce.svrs.rs.gov.br e
+// nfce-homologacao.svrs.rs.gov.br), que esta tabela não cobre.
 var svrs = map[Servico]endpoints{
-	ServicoAutorizacao:       {"https://nfe.svrs.rs.gov.br/ws/NfeAutorizacao/NFeAutorizacao4.asmx", "https://homologacao.svrs.rs.gov.br/ws/NfeAutorizacao/NFeAutorizacao4.asmx"},
-	ServicoRetAutorizacao:    {"https://nfe.svrs.rs.gov.br/ws/NfeRetAutorizacao/NFeRetAutorizacao4.asmx", "https://homologacao.svrs.rs.gov.br/ws/NfeRetAutorizacao/NFeRetAutorizacao4.asmx"},
-	ServicoConsultaProtocolo: {"https://nfe.svrs.rs.gov.br/ws/NfeConsulta2/NfeConsulta2.asmx", "https://homologacao.svrs.rs.gov.br/ws/NfeConsulta2/NfeConsulta2.asmx"},
-	ServicoRecepcaoEvento:    {"https://nfe.svrs.rs.gov.br/ws/recepcaoEvento/recepcaoEvento.asmx", "https://homologacao.svrs.rs.gov.br/ws/recepcaoEvento/recepcaoEvento.asmx"},
-	ServicoInutilizacao:      {"https://nfe.svrs.rs.gov.br/ws/nfeinutilizacao/nfeinutilizacao2.asmx", "https://homologacao.svrs.rs.gov.br/ws/nfeinutilizacao/nfeinutilizacao2.asmx"},
-	ServicoStatusServico:     {"https://nfe.svrs.rs.gov.br/ws/NFeStatusServico/NFeStatusServico4.asmx", "https://homologacao.svrs.rs.gov.br/ws/NFeStatusServico/NFeStatusServico4.asmx"},
+	ServicoAutorizacao:       {"https://nfe.svrs.rs.gov.br/ws/NfeAutorizacao/NFeAutorizacao4.asmx", "https://nfe-homologacao.svrs.rs.gov.br/ws/NfeAutorizacao/NFeAutorizacao4.asmx"},
+	ServicoRetAutorizacao:    {"https://nfe.svrs.rs.gov.br/ws/NfeRetAutorizacao/NFeRetAutorizacao4.asmx", "https://nfe-homologacao.svrs.rs.gov.br/ws/NfeRetAutorizacao/NFeRetAutorizacao4.asmx"},
+	ServicoConsultaProtocolo: {"https://nfe.svrs.rs.gov.br/ws/NfeConsulta/NfeConsulta4.asmx", "https://nfe-homologacao.svrs.rs.gov.br/ws/NfeConsulta/NfeConsulta4.asmx"},
+	ServicoRecepcaoEvento:    {"https://nfe.svrs.rs.gov.br/ws/recepcaoevento/recepcaoevento4.asmx", "https://nfe-homologacao.svrs.rs.gov.br/ws/recepcaoevento/recepcaoevento4.asmx"},
+	ServicoInutilizacao:      {"https://nfe.svrs.rs.gov.br/ws/nfeinutilizacao/nfeinutilizacao4.asmx", "https://nfe-homologacao.svrs.rs.gov.br/ws/nfeinutilizacao/nfeinutilizacao4.asmx"},
+	ServicoStatusServico:     {"https://nfe.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx", "https://nfe-homologacao.svrs.rs.gov.br/ws/NfeStatusServico/NfeStatusServico4.asmx"},
 	ServicoConsultaCadastro:  {"https://cad.svrs.rs.gov.br/ws/cadconsultacadastro/cadconsultacadastro4.asmx", "https://cad-homologacao.svrs.rs.gov.br/ws/cadconsultacadastro/cadconsultacadastro4.asmx"},
 }
 
